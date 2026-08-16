@@ -96,6 +96,7 @@
         </header>
 
         <main class="flex-1 p-4 max-w-[1600px] w-full mx-auto overflow-x-auto">
+          <div id="intro-banner"></div>
           <div id="view-search" class="flex gap-4"></div>
           <div id="view-academy" class="hidden"></div>
           <div id="view-case-study" class="hidden"></div>
@@ -107,12 +108,52 @@
       btn.addEventListener('click', () => switchView(btn.dataset.view))
     })
 
+    renderIntroBanner()
+
     document.getElementById('view-search').innerHTML = `
       <section id="left-panel" class="flex-[3] min-w-[420px] space-y-4"></section>
       <section id="right-panel" class="flex-[2] min-w-[340px]"></section>
     `
     renderLeftPanel()
     renderChatPanel()
+  }
+
+  // ------------------------------------------------------------------
+  // 인트로 배너 (첫 방문 환영 메시지, 닫으면 다시 안 보임)
+  // ------------------------------------------------------------------
+  const INTRO_DISMISSED_KEY = 'socra_intro_dismissed_v1'
+
+  function renderIntroBanner() {
+    const banner = document.getElementById('intro-banner')
+    if (!banner) return
+    if (localStorage.getItem(INTRO_DISMISSED_KEY) === '1') {
+      banner.innerHTML = ''
+      return
+    }
+    banner.innerHTML = `
+      <div id="intro-card" class="relative bg-gradient-to-r from-indigo-600 to-indigo-500 text-white rounded-2xl p-5 sm:p-6 mb-4 overflow-hidden">
+        <button id="intro-close-btn" class="absolute top-3 right-3 w-7 h-7 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white text-sm" aria-label="닫기">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="flex items-start gap-3 max-w-2xl">
+          <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-lg flex-shrink-0">
+            <i class="fas fa-gavel"></i>
+          </div>
+          <div>
+            <h2 class="font-bold text-base sm:text-lg mb-1">경매가 처음이어도 괜찮아요 👋</h2>
+            <p class="text-xs sm:text-sm text-indigo-100 leading-relaxed">
+              사건번호만 입력하면 권리분석·배당·위험도를 바로 확인할 수 있어요.
+              막히는 부분은 <b>아카데미</b>에서 차근차근 배우고, <b>실전사례학습</b>에서 선배들의 경험을 참고해보세요.
+            </p>
+          </div>
+        </div>
+      </div>
+    `
+    document.getElementById('intro-close-btn').addEventListener('click', () => {
+      localStorage.setItem(INTRO_DISMISSED_KEY, '1')
+      const card = document.getElementById('intro-card')
+      if (card) card.remove()
+    })
   }
 
   function switchView(viewId) {
