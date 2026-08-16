@@ -84,3 +84,33 @@ export interface PropertyAnalysis {
   risk: RiskAssessment
   investment: InvestmentEstimate
 }
+
+// ─────────────────────────────────────────────
+// 실전 사례학습 (Case Study)
+// ─────────────────────────────────────────────
+
+export type CaseDifficulty = '초급' | '중급' | '고급'
+
+export interface CaseStudy {
+  id?: number
+  case_id: string
+  title: string
+  case_number?: string
+  region: string
+  building_type: string
+  area?: string
+  appraisal_price: number
+  winning_bid_price: number
+  bid_ratio?: number
+  risk_level: RiskLevelCode
+  rights_summary: string
+  dividend_summary?: string
+  difficulty: CaseDifficulty
+  lessons_learned: string
+  eviction_story?: string
+  pitfalls?: string
+  is_example: boolean | number // D1에서는 0/1로 저장, API 응답에서는 boolean으로 변환
+  submitted_by?: string
+  verified?: boolean | number
+  created_at?: string
+}

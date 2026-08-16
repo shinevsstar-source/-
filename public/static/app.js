@@ -3,11 +3,31 @@
   'use strict'
 
   const state = {
+    currentView: 'search', // 'search' | 'academy' | 'case-study'
     currentPropertyId: null,
     currentAnalysis: null,
     chatHistory: [], // { role: 'user'|'bot', text }
     rightsChart: null,
     dividendChart: null,
+    currentAcademyModuleId: null,
+    caseStudyFilters: { risk: '', source: '' },
+  }
+
+  const ACADEMY_PROGRESS_KEY = 'socra_academy_progress_v1'
+
+  function getAcademyProgress() {
+    try {
+      return JSON.parse(localStorage.getItem(ACADEMY_PROGRESS_KEY) || '{}')
+    } catch (e) {
+      return {}
+    }
+  }
+
+  function setAcademyModuleDone(moduleId, done) {
+    const progress = getAcademyProgress()
+    if (done) progress[moduleId] = true
+    else delete progress[moduleId]
+    localStorage.setItem(ACADEMY_PROGRESS_KEY, JSON.stringify(progress))
   }
 
   const RECOMMENDED_QUESTIONS = [
@@ -39,11 +59,17 @@
   // ------------------------------------------------------------------
   // 레이아웃 렌더링
   // ------------------------------------------------------------------
+  const NAV_ITEMS = [
+    { id: 'search', label: '물건검색·분석', icon: 'fa-search' },
+    { id: 'academy', label: '아카데미', icon: 'fa-graduation-cap' },
+    { id: 'case-study', label: '실전사례학습', icon: 'fa-folder-open' },
+  ]
+
   function renderLayout() {
     const app = document.getElementById('app')
     app.innerHTML = `
       <div class="min-h-screen flex flex-col">
-        <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+        <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-20 flex-wrap gap-3">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-xl">
               <i class="fas fa-gavel"></i>
@@ -53,20 +79,61 @@
               <p class="text-xs text-slate-500">초보자를 위한 실전 경매 권리분석 학습 플랫폼</p>
             </div>
           </div>
-          <div class="hidden sm:flex items-center gap-2 text-xs text-slate-400">
+          <nav id="main-nav" class="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+            ${NAV_ITEMS.map(
+              (item) => `
+              <button class="nav-btn text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg flex items-center gap-1.5 transition ${
+                item.id === 'search' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'
+              }" data-view="${item.id}">
+                <i class="fas ${item.icon}"></i><span>${item.label}</span>
+              </button>`
+            ).join('')}
+          </nav>
+          <div class="hidden lg:flex items-center gap-2 text-xs text-slate-400">
             <i class="fas fa-info-circle"></i>
             <span>본 플랫폼은 교육 목적이며 법적 자문을 대체하지 않습니다</span>
           </div>
         </header>
 
-        <main class="flex-1 flex gap-4 p-4 max-w-[1600px] w-full mx-auto overflow-x-auto">
-          <section id="left-panel" class="flex-[3] min-w-[420px] space-y-4"></section>
-          <section id="right-panel" class="flex-[2] min-w-[340px]"></section>
+        <main class="flex-1 p-4 max-w-[1600px] w-full mx-auto overflow-x-auto">
+          <div id="view-search" class="flex gap-4"></div>
+          <div id="view-academy" class="hidden"></div>
+          <div id="view-case-study" class="hidden"></div>
         </main>
       </div>
     `
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view))
+    })
+
+    document.getElementById('view-search').innerHTML = `
+      <section id="left-panel" class="flex-[3] min-w-[420px] space-y-4"></section>
+      <section id="right-panel" class="flex-[2] min-w-[340px]"></section>
+    `
     renderLeftPanel()
     renderChatPanel()
+  }
+
+  function switchView(viewId) {
+    state.currentView = viewId
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      const active = btn.dataset.view === viewId
+      btn.classList.toggle('bg-white', active)
+      btn.classList.toggle('text-indigo-600', active)
+      btn.classList.toggle('shadow-sm', active)
+      btn.classList.toggle('text-slate-500', !active)
+    })
+    document.getElementById('view-search').classList.toggle('hidden', viewId !== 'search')
+    document.getElementById('view-academy').classList.toggle('hidden', viewId !== 'academy')
+    document.getElementById('view-case-study').classList.toggle('hidden', viewId !== 'case-study')
+
+    if (viewId === 'academy' && !document.getElementById('academy-root')) {
+      renderAcademyView()
+    }
+    if (viewId === 'case-study' && !document.getElementById('case-study-root')) {
+      renderCaseStudyView()
+    }
   }
 
   // ------------------------------------------------------------------
@@ -85,12 +152,15 @@
           </button>
         </div>
         <div class="flex gap-2">
-          <input id="search-input" type="text" placeholder="물건번호 또는 주소 입력 (예: 2024타경100001)"
+          <input id="search-input" type="text" placeholder="사건번호 또는 주소 입력 (예: 2024타경100001)"
             class="flex-1 border border-slate-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           <button id="search-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold whitespace-nowrap">
             <i class="fas fa-search mr-1"></i> 검색
           </button>
         </div>
+        <p class="text-[11px] text-slate-400 mt-1.5">
+          <i class="fas fa-info-circle mr-1"></i>사건번호를 입력하면 등록된 물건은 바로 분석 결과가, 없는 물건은 등록 버튼이 나타나요.
+        </p>
         <div id="property-list" class="mt-4 space-y-2 max-h-64 overflow-y-auto scroll-thin"></div>
       </div>
 
@@ -133,7 +203,7 @@
     `
   }
 
-  function openRegisterModal() {
+  function openRegisterModal(prefillPropertyId) {
     rightRowCount = 0
     const root = document.getElementById('register-modal-root')
     root.innerHTML = `
@@ -151,8 +221,10 @@
 
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="text-xs text-slate-500">물건번호 *</label>
-                <input id="reg-propertyId" type="text" placeholder="예: 2024타경200001" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                <label class="text-xs text-slate-500">사건번호(물건번호) *</label>
+                <input id="reg-propertyId" type="text" placeholder="예: 2024타경200001" value="${
+                  prefillPropertyId ? escapeHtml(prefillPropertyId) : ''
+                }" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
               </div>
               <div>
                 <label class="text-xs text-slate-500">건물종류</label>
@@ -311,6 +383,9 @@
     }
   }
 
+  // 사건번호 형식 감지 (예: 2024타경100001, 2023타경12345 등)
+  const CASE_NUMBER_PATTERN = /^\d{4}타(경|기|정|공)\d+$/
+
   async function loadPropertyList(query) {
     const listEl = document.getElementById('property-list')
     listEl.innerHTML = `<div class="flex justify-center py-4"><div class="spinner"></div></div>`
@@ -318,6 +393,24 @@
       const res = await axios.get('/api/properties/search', { params: { query } })
       const properties = res.data.data || []
       if (properties.length === 0) {
+        const trimmedQuery = (query || '').trim()
+        if (CASE_NUMBER_PATTERN.test(trimmedQuery)) {
+          // 사건번호 형식인데 우리 DB에 없는 경우 → 바로 등록 CTA 제공
+          listEl.innerHTML = `
+            <div class="text-center py-4 space-y-2">
+              <p class="text-sm text-slate-500">
+                <i class="fas fa-search text-slate-300 mr-1"></i>
+                "${escapeHtml(trimmedQuery)}" 사건번호는 아직 등록된 물건이 없어요.
+              </p>
+              <p class="text-xs text-slate-400">대법원경매/경매마당 등에서 확인한 정보를 직접 입력하면 바로 권리분석·배당·위험도를 확인할 수 있어요.</p>
+              <button id="cta-register-case" class="text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-lg">
+                <i class="fas fa-plus mr-1"></i>"${escapeHtml(trimmedQuery)}" 지금 등록하고 분석하기
+              </button>
+            </div>
+          `
+          document.getElementById('cta-register-case').addEventListener('click', () => openRegisterModal(trimmedQuery))
+          return
+        }
         listEl.innerHTML = `<p class="text-sm text-slate-400 text-center py-4">검색 결과가 없습니다.</p>`
         return
       }
@@ -801,6 +894,477 @@
     } catch (e) {
       document.getElementById('chat-loading')?.remove()
       addChatMessage('bot', '죄송해요, 답변 중 오류가 발생했습니다. 다시 시도해주세요.')
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 아카데미 뷰
+  // ------------------------------------------------------------------
+  function renderAcademyView() {
+    const root = document.getElementById('view-academy')
+    const curriculum = (window.ACADEMY_CURRICULUM || []).slice().sort((a, b) => a.order - b.order)
+    const progress = getAcademyProgress()
+    const doneCount = curriculum.filter((m) => progress[m.id]).length
+
+    root.innerHTML = `
+      <div id="academy-root" class="flex gap-4">
+        <section class="flex-[2] min-w-[280px] space-y-3">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h2 class="font-bold text-slate-800 flex items-center gap-2 mb-1">
+              <i class="fas fa-graduation-cap text-indigo-600"></i> 아카데미 커리큘럼
+            </h2>
+            <p class="text-xs text-slate-500 mb-3">비로그인으로도 학습 진도가 이 브라우저에 저장됩니다.</p>
+            <div class="bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div class="bg-indigo-600 h-full transition-all" style="width:${
+                curriculum.length ? (doneCount / curriculum.length) * 100 : 0
+              }%"></div>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1.5">${doneCount} / ${curriculum.length} 완료</p>
+          </div>
+          <div id="academy-module-list" class="space-y-2"></div>
+        </section>
+        <section class="flex-[3] min-w-[360px]">
+          <div id="academy-content" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6"></div>
+        </section>
+      </div>
+    `
+
+    renderAcademyModuleList(curriculum)
+
+    const firstId = state.currentAcademyModuleId || (curriculum[0] && curriculum[0].id)
+    if (firstId) renderAcademyContent(firstId)
+  }
+
+  function renderAcademyModuleList(curriculum) {
+    const listEl = document.getElementById('academy-module-list')
+    const progress = getAcademyProgress()
+    listEl.innerHTML = curriculum
+      .map((m) => {
+        const active = m.id === state.currentAcademyModuleId
+        const done = !!progress[m.id]
+        return `
+        <button class="academy-module-btn w-full text-left rounded-xl p-3.5 border transition ${
+          active ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-white hover:bg-slate-50'
+        }" data-id="${m.id}">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                done ? 'bg-green-100 text-green-600' : 'bg-indigo-100 text-indigo-600'
+              }">
+                <i class="fas ${done ? 'fa-check' : m.icon}"></i>
+              </div>
+              <div class="min-w-0">
+                <p class="text-[10px] font-semibold text-indigo-500">${escapeHtml(m.badge)}</p>
+                <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(m.title)}</p>
+              </div>
+            </div>
+            <span class="text-[10px] text-slate-400 flex-shrink-0"><i class="far fa-clock mr-0.5"></i>${m.estimatedMinutes}분</span>
+          </div>
+        </button>
+      `
+      })
+      .join('')
+
+    listEl.querySelectorAll('.academy-module-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.currentAcademyModuleId = btn.dataset.id
+        renderAcademyModuleList(window.ACADEMY_CURRICULUM)
+        renderAcademyContent(btn.dataset.id)
+      })
+    })
+  }
+
+  function renderAcademyContent(moduleId) {
+    state.currentAcademyModuleId = moduleId
+    const m = (window.ACADEMY_CURRICULUM || []).find((x) => x.id === moduleId)
+    const contentEl = document.getElementById('academy-content')
+    if (!m) {
+      contentEl.innerHTML = `<p class="text-sm text-slate-400">모듈을 찾을 수 없습니다.</p>`
+      return
+    }
+    const progress = getAcademyProgress()
+    const done = !!progress[m.id]
+
+    const sectionsHtml = m.sections
+      .map(
+        (s) => `
+      <div class="border-b border-slate-100 pb-4 mb-4 last:border-0 last:mb-0 last:pb-0">
+        <h4 class="font-bold text-slate-800 mb-2">${escapeHtml(s.heading)}</h4>
+        <div class="space-y-1.5">
+          ${s.body.map((p) => `<p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(p)}</p>`).join('')}
+        </div>
+        ${
+          s.tip
+            ? `<div class="mt-2.5 bg-indigo-50 border border-indigo-100 rounded-lg p-2.5 text-xs text-indigo-700">
+                <i class="fas fa-lightbulb mr-1"></i>${escapeHtml(s.tip)}
+              </div>`
+            : ''
+        }
+      </div>
+    `
+      )
+      .join('')
+
+    contentEl.innerHTML = `
+      <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
+        <span class="text-[11px] font-semibold text-indigo-500">${escapeHtml(m.badge)}</span>
+        <button id="toggle-done-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg border ${
+          done ? 'border-green-300 text-green-600 bg-green-50' : 'border-slate-200 text-slate-400'
+        }">
+          <i class="fas fa-check-circle mr-1"></i>${done ? '학습 완료' : '완료로 표시'}
+        </button>
+      </div>
+      <h3 class="font-bold text-xl text-slate-800 mb-1">${escapeHtml(m.title)}</h3>
+      <p class="text-sm text-slate-500 mb-5">${escapeHtml(m.summary)}</p>
+      <div>${sectionsHtml}</div>
+    `
+
+    document.getElementById('toggle-done-btn').addEventListener('click', () => {
+      const cur = getAcademyProgress()
+      setAcademyModuleDone(m.id, !cur[m.id])
+      state.currentAcademyModuleId = m.id
+      // 진도 바(상단 헤더) + 모듈 목록 + 본문을 한 번에 다시 그림
+      renderAcademyView()
+    })
+  }
+
+  // ------------------------------------------------------------------
+  // 실전 사례학습 뷰
+  // ------------------------------------------------------------------
+  const CASE_RISK_LABEL = { safe: '🟢 안전', caution: '🟡 주의', danger: '🔴 위험' }
+
+  function renderCaseStudyView() {
+    const root = document.getElementById('view-case-study')
+    root.innerHTML = `
+      <div id="case-study-root" class="space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h2 class="font-bold text-slate-800 flex items-center gap-2">
+              <i class="fas fa-folder-open text-indigo-600"></i> 실전 사례학습
+            </h2>
+            <button id="open-case-register-btn" class="text-xs font-semibold text-indigo-600 border border-indigo-200 hover:bg-indigo-50 px-3 py-1.5 rounded-lg whitespace-nowrap">
+              <i class="fas fa-plus mr-1"></i>내 사례 등록하기
+            </button>
+          </div>
+          <p class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3 mb-3">
+            <i class="fas fa-info-circle mr-1"></i>
+            📚 <b>학습용 예시 사례</b>는 운영진이 교육 목적으로 구성한 가상의 사례이며, 실제 대법원 경매 낙찰 기록이 아닙니다.
+            🙋 <b>사용자 등록 사례</b>는 다른 이용자가 직접 입력한 경험담으로, 사실 여부가 검증되지 않았으니 참고용으로만 활용하세요.
+          </p>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <select id="filter-risk" class="border border-slate-300 rounded-lg px-3 py-1.5">
+              <option value="">신호등 전체</option>
+              <option value="safe">🟢 안전</option>
+              <option value="caution">🟡 주의</option>
+              <option value="danger">🔴 위험</option>
+            </select>
+            <select id="filter-source" class="border border-slate-300 rounded-lg px-3 py-1.5">
+              <option value="">출처 전체</option>
+              <option value="example">📚 학습용 예시</option>
+              <option value="user">🙋 사용자 등록</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="case-study-list" class="grid md:grid-cols-2 gap-3"></div>
+        <div id="case-study-detail-root"></div>
+        <div id="case-study-register-root"></div>
+      </div>
+    `
+
+    document.getElementById('filter-risk').addEventListener('change', (e) => {
+      state.caseStudyFilters.risk = e.target.value
+      loadCaseStudyList()
+    })
+    document.getElementById('filter-source').addEventListener('change', (e) => {
+      state.caseStudyFilters.source = e.target.value
+      loadCaseStudyList()
+    })
+    document.getElementById('open-case-register-btn').addEventListener('click', openCaseRegisterModal)
+
+    loadCaseStudyList()
+  }
+
+  async function loadCaseStudyList() {
+    const listEl = document.getElementById('case-study-list')
+    listEl.innerHTML = `<div class="col-span-2 flex justify-center py-8"><div class="spinner"></div></div>`
+    try {
+      const params = {}
+      if (state.caseStudyFilters.risk) params.risk = state.caseStudyFilters.risk
+      if (state.caseStudyFilters.source) params.source = state.caseStudyFilters.source
+      const res = await axios.get('/api/case-studies', { params })
+      const cases = res.data.data || []
+      if (cases.length === 0) {
+        listEl.innerHTML = `<p class="col-span-2 text-sm text-slate-400 text-center py-8">해당 조건의 사례가 없습니다.</p>`
+        return
+      }
+      listEl.innerHTML = cases
+        .map(
+          (cs) => `
+        <div class="case-study-card bg-white rounded-2xl shadow-sm border border-slate-200 p-4 cursor-pointer hover:border-indigo-300 transition" data-id="${cs.case_id}">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+              cs.is_example ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-700'
+            }">${cs.is_example ? '📚 학습용 예시' : '🙋 사용자 등록'}</span>
+            <span class="risk-badge ${cs.risk_level}">${CASE_RISK_LABEL[cs.risk_level] || cs.risk_level}</span>
+          </div>
+          <h3 class="font-bold text-sm text-slate-800 mt-2 leading-snug">${escapeHtml(cs.title)}</h3>
+          <p class="text-xs text-slate-500 mt-1">${escapeHtml(cs.region)} · ${escapeHtml(cs.building_type)} · 난이도 ${escapeHtml(cs.difficulty)}</p>
+          <div class="flex justify-between items-center mt-3 text-xs">
+            <span class="text-slate-400">감정가 ${formatWon(cs.appraisal_price)}</span>
+            <span class="font-semibold text-indigo-600">낙찰가 ${formatWon(cs.winning_bid_price)} (${cs.bid_ratio ? Math.round(cs.bid_ratio * 100) : '-'}%)</span>
+          </div>
+        </div>
+      `
+        )
+        .join('')
+
+      listEl.querySelectorAll('.case-study-card').forEach((card) => {
+        card.addEventListener('click', () => openCaseStudyDetail(card.dataset.id))
+      })
+    } catch (e) {
+      listEl.innerHTML = `<p class="col-span-2 text-sm text-red-500 text-center py-8">목록을 불러오는 중 오류가 발생했습니다.</p>`
+    }
+  }
+
+  async function openCaseStudyDetail(caseId) {
+    const root = document.getElementById('case-study-detail-root')
+    root.innerHTML = `
+      <div class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" id="case-detail-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto scroll-thin p-6">
+          <div class="flex justify-center py-10"><div class="spinner"></div></div>
+        </div>
+      </div>
+    `
+    document.getElementById('case-detail-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'case-detail-overlay') root.innerHTML = ''
+    })
+
+    try {
+      const res = await axios.get('/api/case-studies/' + encodeURIComponent(caseId))
+      const cs = res.data.data
+      const box = root.querySelector('.bg-white')
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-1">
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+            cs.is_example ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-700'
+          }">${cs.is_example ? '📚 학습용 예시 사례 (실제 낙찰 기록 아님)' : '🙋 사용자 등록 사례 (검증되지 않음)'}</span>
+          <button id="close-case-detail" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+        </div>
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <h3 class="font-bold text-lg text-slate-800">${escapeHtml(cs.title)}</h3>
+          <span class="risk-badge ${cs.risk_level}">${CASE_RISK_LABEL[cs.risk_level] || cs.risk_level}</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 text-xs">
+          <div class="bg-slate-50 rounded-lg p-2.5"><p class="text-slate-400">지역</p><p class="font-semibold text-slate-700">${escapeHtml(cs.region)}</p></div>
+          <div class="bg-slate-50 rounded-lg p-2.5"><p class="text-slate-400">유형</p><p class="font-semibold text-slate-700">${escapeHtml(cs.building_type)}</p></div>
+          <div class="bg-slate-50 rounded-lg p-2.5"><p class="text-slate-400">감정가</p><p class="font-semibold text-slate-700">${formatWon(cs.appraisal_price)}</p></div>
+          <div class="bg-slate-50 rounded-lg p-2.5"><p class="text-slate-400">낙찰가</p><p class="font-semibold text-slate-700">${formatWon(cs.winning_bid_price)}</p></div>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <h4 class="text-sm font-bold text-slate-700 mb-1"><i class="fas fa-file-contract text-indigo-500 mr-1"></i>권리관계 요약</h4>
+            <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(cs.rights_summary)}</p>
+          </div>
+          ${
+            cs.dividend_summary
+              ? `<div>
+              <h4 class="text-sm font-bold text-slate-700 mb-1"><i class="fas fa-coins text-indigo-500 mr-1"></i>배당 결과</h4>
+              <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(cs.dividend_summary)}</p>
+            </div>`
+              : ''
+          }
+          <div class="bg-indigo-50 border border-indigo-100 rounded-lg p-3">
+            <h4 class="text-sm font-bold text-indigo-700 mb-1"><i class="fas fa-lightbulb mr-1"></i>이 사례에서 배울 점</h4>
+            <p class="text-sm text-indigo-700 leading-relaxed">${escapeHtml(cs.lessons_learned)}</p>
+          </div>
+          ${
+            cs.eviction_story
+              ? `<div>
+              <h4 class="text-sm font-bold text-slate-700 mb-1"><i class="fas fa-key text-indigo-500 mr-1"></i>명도 과정</h4>
+              <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(cs.eviction_story)}</p>
+            </div>`
+              : ''
+          }
+          ${
+            cs.pitfalls
+              ? `<div class="bg-amber-50 border border-amber-100 rounded-lg p-3">
+              <h4 class="text-sm font-bold text-amber-700 mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>함정/주의사항</h4>
+              <p class="text-sm text-amber-700 leading-relaxed">${escapeHtml(cs.pitfalls)}</p>
+            </div>`
+              : ''
+          }
+        </div>
+        ${
+          !cs.is_example
+            ? `<p class="text-[11px] text-slate-400 mt-4">등록자: ${escapeHtml(cs.submitted_by || '익명')}</p>`
+            : ''
+        }
+      `
+      document.getElementById('close-case-detail').addEventListener('click', () => (root.innerHTML = ''))
+    } catch (e) {
+      root.querySelector('.bg-white').innerHTML = `<p class="text-sm text-red-500 text-center py-8">사례를 불러오는 중 오류가 발생했습니다.</p>`
+    }
+  }
+
+  function openCaseRegisterModal() {
+    const root = document.getElementById('case-study-register-root')
+    root.innerHTML = `
+      <div id="case-register-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto scroll-thin">
+          <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
+            <h3 class="font-bold text-slate-800"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 내 실전 사례 등록하기</h3>
+            <button id="close-case-register" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+          </div>
+          <div class="p-6 space-y-3">
+            <p class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">
+              <i class="fas fa-info-circle mr-1"></i>
+              본인이 직접 검증한 실제 사례만 등록해주세요. 등록된 내용은 "🙋 사용자 등록 사례(검증되지 않음)"로 표시되며, 개인정보(정확한 동호수 등)는 가급적 제외해주세요.
+            </p>
+            <div>
+              <label class="text-xs text-slate-500">제목 *</label>
+              <input id="cs-title" type="text" placeholder="예: 선순위 전세권 함정을 피한 사례" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">지역 *</label>
+                <input id="cs-region" type="text" placeholder="예: 서울시 강남구" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">건물종류 *</label>
+                <select id="cs-buildingType" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="아파트">아파트</option>
+                  <option value="빌라">빌라</option>
+                  <option value="오피스텔">오피스텔</option>
+                  <option value="상가">상가</option>
+                  <option value="토지">토지</option>
+                  <option value="기타">기타</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">감정가(원) *</label>
+                <input id="cs-appraisalPrice" type="number" placeholder="500000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">낙찰가(원) *</label>
+                <input id="cs-winningBidPrice" type="number" placeholder="350000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">신호등 판단 *</label>
+                <select id="cs-riskLevel" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="safe">🟢 안전</option>
+                  <option value="caution">🟡 주의</option>
+                  <option value="danger">🔴 위험</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">난이도</label>
+                <select id="cs-difficulty" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="초급">초급</option>
+                  <option value="중급">중급</option>
+                  <option value="고급">고급</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">권리관계 요약 *</label>
+              <textarea id="cs-rightsSummary" rows="2" placeholder="말소기준권리, 인수/소멸 여부 등을 설명해주세요." class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">이 사례에서 배운 점 *</label>
+              <textarea id="cs-lessonsLearned" rows="2" placeholder="다른 학습자에게 전하고 싶은 핵심 교훈" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">명도 과정 (선택)</label>
+              <textarea id="cs-evictionStory" rows="2" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">닉네임 (선택)</label>
+              <input id="cs-submittedBy" type="text" placeholder="익명" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+
+            <div id="case-register-error" class="hidden text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg p-3"></div>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button id="cancel-case-register" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-500 hover:bg-slate-100">취소</button>
+              <button id="submit-case-register" class="px-5 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white">
+                <i class="fas fa-check mr-1"></i>등록하기
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `
+
+    document.getElementById('close-case-register').addEventListener('click', closeCaseRegisterModal)
+    document.getElementById('cancel-case-register').addEventListener('click', closeCaseRegisterModal)
+    document.getElementById('case-register-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'case-register-overlay') closeCaseRegisterModal()
+    })
+    document.getElementById('submit-case-register').addEventListener('click', submitCaseRegister)
+  }
+
+  function closeCaseRegisterModal() {
+    document.getElementById('case-study-register-root').innerHTML = ''
+  }
+
+  async function submitCaseRegister() {
+    const errorEl = document.getElementById('case-register-error')
+    errorEl.classList.add('hidden')
+
+    const title = document.getElementById('cs-title').value.trim()
+    const region = document.getElementById('cs-region').value.trim()
+    const buildingType = document.getElementById('cs-buildingType').value
+    const appraisalPrice = parseInt(document.getElementById('cs-appraisalPrice').value, 10)
+    const winningBidPrice = parseInt(document.getElementById('cs-winningBidPrice').value, 10)
+    const riskLevel = document.getElementById('cs-riskLevel').value
+    const difficulty = document.getElementById('cs-difficulty').value
+    const rightsSummary = document.getElementById('cs-rightsSummary').value.trim()
+    const lessonsLearned = document.getElementById('cs-lessonsLearned').value.trim()
+    const evictionStory = document.getElementById('cs-evictionStory').value.trim()
+    const submittedBy = document.getElementById('cs-submittedBy').value.trim()
+
+    if (!title || !region || !appraisalPrice || !winningBidPrice || !rightsSummary || !lessonsLearned) {
+      errorEl.textContent = '제목, 지역, 감정가, 낙찰가, 권리관계 요약, 배운 점은 필수 입력 항목입니다.'
+      errorEl.classList.remove('hidden')
+      return
+    }
+
+    const payload = {
+      title,
+      region,
+      buildingType,
+      appraisalPrice,
+      winningBidPrice,
+      riskLevel,
+      difficulty,
+      rightsSummary,
+      lessonsLearned,
+      evictionStory: evictionStory || undefined,
+      submittedBy: submittedBy || undefined,
+    }
+
+    const submitBtn = document.getElementById('submit-case-register')
+    submitBtn.disabled = true
+    submitBtn.innerHTML = '<div class="spinner" style="width:16px;height:16px;border-width:2px;display:inline-block;"></div>'
+
+    try {
+      await axios.post('/api/case-studies', payload)
+      closeCaseRegisterModal()
+      document.getElementById('filter-source').value = ''
+      state.caseStudyFilters.source = ''
+      await loadCaseStudyList()
+    } catch (e) {
+      const msg = e.response?.data?.message || '등록 중 오류가 발생했습니다.'
+      errorEl.textContent = msg
+      errorEl.classList.remove('hidden')
+      submitBtn.disabled = false
+      submitBtn.innerHTML = '<i class="fas fa-check mr-1"></i>등록하기'
     }
   }
 

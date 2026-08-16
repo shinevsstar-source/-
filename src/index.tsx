@@ -4,7 +4,7 @@ import { serveStatic } from 'hono/cloudflare-workers'
 import { renderer } from './renderer'
 import { analyzeProperty, simulateDividend, estimateInvestment } from './lib/analysis'
 import { answerQuestion } from './lib/chatbot'
-import type { Property, Right, PropertyAnalysis } from './lib/types'
+import type { Property, Right, PropertyAnalysis, CaseStudy } from './lib/types'
 
 type Bindings = {
   DB: D1Database
@@ -355,6 +355,185 @@ app.post('/api/chatbot/ask', async (c) => {
       followupQuestions: followups,
     },
   })
+})
+
+// ------------------------------------------------------------------
+// 헬퍼: case_studies row(DB의 0/1) → API 응답용 boolean 변환
+// ------------------------------------------------------------------
+function normalizeCaseStudy(row: any): CaseStudy {
+  return {
+    ...row,
+    is_example: !!row.is_example,
+    verified: !!row.verified,
+  }
+}
+
+// ------------------------------------------------------------------
+// API: 사례학습 목록 조회 (신호등/난이도/유형/출처로 필터링 가능)
+// GET /api/case-studies?risk=danger&difficulty=초급&buildingType=아파트&source=example|user
+// ------------------------------------------------------------------
+app.get('/api/case-studies', async (c) => {
+  const db = c.env.DB
+  const risk = c.req.query('risk')?.trim()
+  const difficulty = c.req.query('difficulty')?.trim()
+  const buildingType = c.req.query('buildingType')?.trim()
+  const source = c.req.query('source')?.trim() // 'example' | 'user'
+
+  const conditions: string[] = []
+  const params: unknown[] = []
+
+  if (risk) {
+    conditions.push('risk_level = ?')
+    params.push(risk)
+  }
+  if (difficulty) {
+    conditions.push('difficulty = ?')
+    params.push(difficulty)
+  }
+  if (buildingType) {
+    conditions.push('building_type = ?')
+    params.push(buildingType)
+  }
+  if (source === 'example') {
+    conditions.push('is_example = 1')
+  } else if (source === 'user') {
+    conditions.push('is_example = 0')
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+  const stmt = db
+    .prepare(
+      `SELECT id, case_id, title, case_number, region, building_type, area,
+              appraisal_price, winning_bid_price, bid_ratio, risk_level,
+              difficulty, is_example, submitted_by, verified, created_at
+       FROM case_studies ${where}
+       ORDER BY created_at DESC LIMIT 50`
+    )
+    .bind(...params)
+
+  const { results } = await stmt.all()
+
+  return c.json({
+    success: true,
+    data: (results || []).map(normalizeCaseStudy),
+    total: results?.length ?? 0,
+  })
+})
+
+// ------------------------------------------------------------------
+// API: 사례학습 상세 조회
+// GET /api/case-studies/:caseId
+// ------------------------------------------------------------------
+app.get('/api/case-studies/:caseId', async (c) => {
+  const caseId = c.req.param('caseId')
+  const db = c.env.DB
+
+  const row = await db.prepare('SELECT * FROM case_studies WHERE case_id = ?').bind(caseId).first()
+
+  if (!row) {
+    return c.json(
+      { success: false, error: 'CASE_STUDY_NOT_FOUND', message: '해당 사례를 찾을 수 없습니다.' },
+      404
+    )
+  }
+
+  return c.json({ success: true, data: normalizeCaseStudy(row) })
+})
+
+// ------------------------------------------------------------------
+// API: 사례학습 등록 (비로그인, 사용자가 직접 검증한 실제 사례 등록용)
+// POST /api/case-studies
+// ------------------------------------------------------------------
+app.post('/api/case-studies', async (c) => {
+  const db = c.env.DB
+  const body = await c.req.json<{
+    title: string
+    caseNumber?: string
+    region: string
+    buildingType: string
+    area?: string
+    appraisalPrice: number
+    winningBidPrice: number
+    riskLevel: string
+    rightsSummary: string
+    dividendSummary?: string
+    difficulty?: string
+    lessonsLearned: string
+    evictionStory?: string
+    pitfalls?: string
+    submittedBy?: string
+  }>()
+
+  const requiredFields: Array<[unknown, string]> = [
+    [body.title, 'title'],
+    [body.region, 'region'],
+    [body.buildingType, 'buildingType'],
+    [body.appraisalPrice, 'appraisalPrice'],
+    [body.winningBidPrice, 'winningBidPrice'],
+    [body.riskLevel, 'riskLevel'],
+    [body.rightsSummary, 'rightsSummary'],
+    [body.lessonsLearned, 'lessonsLearned'],
+  ]
+  const missing = requiredFields.filter(([v]) => v === undefined || v === null || v === '').map(([, k]) => k)
+  if (missing.length > 0) {
+    return c.json(
+      {
+        success: false,
+        error: 'INVALID_REQUEST',
+        message: '필수 파라미터가 누락되었습니다.',
+        details: missing,
+      },
+      400
+    )
+  }
+
+  if (!['safe', 'caution', 'danger'].includes(body.riskLevel)) {
+    return c.json(
+      {
+        success: false,
+        error: 'INVALID_REQUEST',
+        message: 'riskLevel은 safe/caution/danger 중 하나여야 합니다.',
+      },
+      400
+    )
+  }
+
+  const caseId = `case_user_${Date.now()}_${Math.floor(Math.random() * 100000)}`
+  const bidRatio =
+    body.appraisalPrice > 0 ? Number((body.winningBidPrice / body.appraisalPrice).toFixed(4)) : null
+
+  await db
+    .prepare(
+      `INSERT INTO case_studies
+        (case_id, title, case_number, region, building_type, area,
+         appraisal_price, winning_bid_price, bid_ratio,
+         risk_level, rights_summary, dividend_summary,
+         difficulty, lessons_learned, eviction_story, pitfalls,
+         is_example, submitted_by, verified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0)`
+    )
+    .bind(
+      caseId,
+      body.title,
+      body.caseNumber || null,
+      body.region,
+      body.buildingType,
+      body.area || null,
+      body.appraisalPrice,
+      body.winningBidPrice,
+      bidRatio,
+      body.riskLevel,
+      body.rightsSummary,
+      body.dividendSummary || null,
+      body.difficulty || '초급',
+      body.lessonsLearned,
+      body.evictionStory || null,
+      body.pitfalls || null,
+      body.submittedBy || '익명'
+    )
+    .run()
+
+  return c.json({ success: true, data: { caseId } }, 201)
 })
 
 // ------------------------------------------------------------------
