@@ -76,9 +76,14 @@
     const left = document.getElementById('left-panel')
     left.innerHTML = `
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-        <h2 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
-          <i class="fas fa-search text-indigo-600"></i> 물건 검색
-        </h2>
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-slate-800 flex items-center gap-2">
+            <i class="fas fa-search text-indigo-600"></i> 물건 검색
+          </h2>
+          <button id="open-register-btn" class="text-xs font-semibold text-indigo-600 border border-indigo-200 hover:bg-indigo-50 px-3 py-1.5 rounded-lg whitespace-nowrap">
+            <i class="fas fa-plus mr-1"></i>새 물건 등록
+          </button>
+        </div>
         <div class="flex gap-2">
           <input id="search-input" type="text" placeholder="물건번호 또는 주소 입력 (예: 2024타경100001)"
             class="flex-1 border border-slate-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
@@ -90,14 +95,220 @@
       </div>
 
       <div id="analysis-container"></div>
+      <div id="register-modal-root"></div>
     `
 
     document.getElementById('search-btn').addEventListener('click', doSearch)
     document.getElementById('search-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') doSearch()
     })
+    document.getElementById('open-register-btn').addEventListener('click', openRegisterModal)
 
     loadPropertyList('')
+  }
+
+  // ------------------------------------------------------------------
+  // 새 물건 등록 모달
+  // ------------------------------------------------------------------
+  let rightRowCount = 0
+
+  function rightRowTemplate(idx) {
+    return `
+      <div class="right-row grid grid-cols-12 gap-1.5 items-center" data-idx="${idx}">
+        <select class="right-type col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs">
+          <option value="저당권">저당권</option>
+          <option value="전세권">전세권</option>
+          <option value="임차권">임차권</option>
+          <option value="가압류">가압류</option>
+          <option value="가처분">가처분</option>
+          <option value="기타">기타</option>
+        </select>
+        <input type="number" class="right-priority col-span-1 border border-slate-300 rounded-lg px-1 py-2 text-xs text-center" placeholder="순위" value="${idx + 1}" min="1" />
+        <input type="text" class="right-creditor col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="채권자" />
+        <input type="number" class="right-amount col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="금액(원)" />
+        <button type="button" class="remove-right-row col-span-2 text-red-400 hover:text-red-600 text-xs">
+          <i class="fas fa-trash"></i> 삭제
+        </button>
+      </div>
+    `
+  }
+
+  function openRegisterModal() {
+    rightRowCount = 0
+    const root = document.getElementById('register-modal-root')
+    root.innerHTML = `
+      <div id="register-modal-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto scroll-thin">
+          <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
+            <h3 class="font-bold text-slate-800"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 새 물건 등록</h3>
+            <button id="close-register-modal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+          </div>
+          <div class="p-6 space-y-4">
+            <p class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">
+              <i class="fas fa-info-circle mr-1"></i>
+              경매마당, 대법원경매정보 등에서 확인한 물건 정보를 아래에 직접 입력해주세요. 입력한 값을 바탕으로 권리분석·배당·위험도가 자동 계산됩니다.
+            </p>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">물건번호 *</label>
+                <input id="reg-propertyId" type="text" placeholder="예: 2024타경200001" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">건물종류</label>
+                <select id="reg-buildingType" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="아파트">아파트</option>
+                  <option value="빌라">빌라</option>
+                  <option value="오피스텔">오피스텔</option>
+                  <option value="상가">상가</option>
+                  <option value="토지">토지</option>
+                  <option value="기타">기타</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs text-slate-500">주소 *</label>
+              <input id="reg-address" type="text" placeholder="예: 서울시 강남구 강남대로 123, 101동 505호" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">면적</label>
+                <input id="reg-area" type="text" placeholder="예: 59.5㎡" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">관할법원</label>
+                <input id="reg-court" type="text" placeholder="예: 서울중앙지방법원" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="text-xs text-slate-500">감정가(원) *</label>
+                <input id="reg-appraisalPrice" type="number" placeholder="500000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">낙찰가율(%)</label>
+                <input id="reg-appraisalRatio" type="number" placeholder="60" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-500">경매 예정일시</label>
+                <input id="reg-auctionDatetime" type="datetime-local" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="border-t border-slate-200 pt-4">
+              <div class="flex items-center justify-between mb-2">
+                <label class="text-sm font-semibold text-slate-700">
+                  <i class="fas fa-file-contract text-indigo-600 mr-1"></i>등기부등본 을구 권리 (선택 입력)
+                </label>
+                <button type="button" id="add-right-row" class="text-xs font-semibold text-indigo-600 border border-indigo-200 hover:bg-indigo-50 px-2.5 py-1 rounded-lg">
+                  <i class="fas fa-plus mr-1"></i>권리 추가
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-400 mb-2">우선순위(등기순서)가 빠를수록 작은 숫자를 입력하세요. 저당권/가압류/가처분 중 가장 빠른 것이 말소기준권리로 자동 판별됩니다.</p>
+              <div id="right-rows" class="space-y-2"></div>
+            </div>
+
+            <div id="register-error" class="hidden text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg p-3"></div>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button id="cancel-register" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-500 hover:bg-slate-100">취소</button>
+              <button id="submit-register" class="px-5 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white">
+                <i class="fas fa-check mr-1"></i>등록하고 분석하기
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `
+
+    document.getElementById('close-register-modal').addEventListener('click', closeRegisterModal)
+    document.getElementById('cancel-register').addEventListener('click', closeRegisterModal)
+    document.getElementById('register-modal-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'register-modal-overlay') closeRegisterModal()
+    })
+    document.getElementById('add-right-row').addEventListener('click', () => addRightRow())
+    document.getElementById('submit-register').addEventListener('click', submitRegister)
+
+    // 기본으로 권리 1행 추가
+    addRightRow()
+  }
+
+  function addRightRow() {
+    const container = document.getElementById('right-rows')
+    const idx = rightRowCount++
+    const wrap = document.createElement('div')
+    wrap.innerHTML = rightRowTemplate(idx)
+    const rowEl = wrap.firstElementChild
+    container.appendChild(rowEl)
+    rowEl.querySelector('.remove-right-row').addEventListener('click', () => rowEl.remove())
+  }
+
+  function closeRegisterModal() {
+    document.getElementById('register-modal-root').innerHTML = ''
+  }
+
+  async function submitRegister() {
+    const errorEl = document.getElementById('register-error')
+    errorEl.classList.add('hidden')
+
+    const propertyId = document.getElementById('reg-propertyId').value.trim()
+    const address = document.getElementById('reg-address').value.trim()
+    const buildingType = document.getElementById('reg-buildingType').value
+    const area = document.getElementById('reg-area').value.trim()
+    const court = document.getElementById('reg-court').value.trim()
+    const auctionDatetime = document.getElementById('reg-auctionDatetime').value
+    const appraisalPrice = parseInt(document.getElementById('reg-appraisalPrice').value, 10)
+    const ratioInput = parseFloat(document.getElementById('reg-appraisalRatio').value)
+    const appraisalRatio = !isNaN(ratioInput) && ratioInput > 0 ? ratioInput / 100 : 0.6
+
+    if (!propertyId || !address || !appraisalPrice) {
+      errorEl.textContent = '물건번호, 주소, 감정가는 필수 입력 항목입니다.'
+      errorEl.classList.remove('hidden')
+      return
+    }
+
+    const rights = []
+    document.querySelectorAll('#right-rows .right-row').forEach((row) => {
+      const rightType = row.querySelector('.right-type').value
+      const priority = parseInt(row.querySelector('.right-priority').value, 10)
+      const creditor = row.querySelector('.right-creditor').value.trim()
+      const amount = parseInt(row.querySelector('.right-amount').value, 10)
+      if (rightType && priority && amount) {
+        rights.push({ rightType, priority, creditor, amount })
+      }
+    })
+
+    const payload = {
+      propertyId,
+      address,
+      buildingType,
+      area: area || undefined,
+      court: court || undefined,
+      auctionDatetime: auctionDatetime || undefined,
+      appraisalPrice,
+      appraisalRatio,
+      rights,
+    }
+
+    const submitBtn = document.getElementById('submit-register')
+    submitBtn.disabled = true
+    submitBtn.innerHTML = '<div class="spinner" style="width:16px;height:16px;border-width:2px;display:inline-block;"></div>'
+
+    try {
+      await axios.post('/api/properties', payload)
+      closeRegisterModal()
+      await loadPropertyList('')
+      selectProperty(propertyId)
+    } catch (e) {
+      const msg = e.response?.data?.message || '등록 중 오류가 발생했습니다.'
+      errorEl.textContent = msg
+      errorEl.classList.remove('hidden')
+      submitBtn.disabled = false
+      submitBtn.innerHTML = '<i class="fas fa-check mr-1"></i>등록하고 분석하기'
+    }
   }
 
   async function loadPropertyList(query) {

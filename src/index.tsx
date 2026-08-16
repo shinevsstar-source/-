@@ -62,6 +62,114 @@ app.get('/api/properties/search', async (c) => {
 })
 
 // ------------------------------------------------------------------
+// API: 물건 신규 등록 (기본정보 + 권리 목록을 한 번에 등록)
+// POST /api/properties
+// ------------------------------------------------------------------
+app.post('/api/properties', async (c) => {
+  const db = c.env.DB
+  const body = await c.req.json<{
+    propertyId: string
+    address: string
+    buildingType?: string
+    area?: string
+    appraisalPrice: number
+    appraisalRatio?: number
+    expectedAuctionPrice?: number
+    court?: string
+    auctionDatetime?: string
+    rights?: Array<{
+      rightType: string
+      priority: number
+      creditor?: string
+      amount: number
+      registrationDate?: string
+      notes?: string
+    }>
+  }>()
+
+  if (!body.propertyId || !body.address || !body.appraisalPrice) {
+    return c.json(
+      {
+        success: false,
+        error: 'INVALID_REQUEST',
+        message: '필수 파라미터가 누락되었습니다.',
+        details: ['propertyId, address, appraisalPrice is required'],
+      },
+      400
+    )
+  }
+
+  const existing = await db
+    .prepare('SELECT property_id FROM properties WHERE property_id = ?')
+    .bind(body.propertyId)
+    .first()
+  if (existing) {
+    return c.json(
+      {
+        success: false,
+        error: 'DUPLICATE_PROPERTY',
+        message: '이미 등록된 물건번호입니다.',
+      },
+      409
+    )
+  }
+
+  const appraisalRatio = body.appraisalRatio ?? 0.6
+  const expectedAuctionPrice =
+    body.expectedAuctionPrice ?? Math.round(body.appraisalPrice * appraisalRatio)
+
+  await db
+    .prepare(
+      `INSERT INTO properties
+        (property_id, address, building_type, area, appraisal_price, appraisal_ratio, expected_auction_price, court, auction_datetime)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      body.propertyId,
+      body.address,
+      body.buildingType || '기타',
+      body.area || '-',
+      body.appraisalPrice,
+      appraisalRatio,
+      expectedAuctionPrice,
+      body.court || '-',
+      body.auctionDatetime || null
+    )
+    .run()
+
+  if (body.rights && body.rights.length > 0) {
+    for (const r of body.rights) {
+      if (!r.rightType || !r.amount || !r.priority) continue
+      const rightId = `right_${Date.now()}_${Math.floor(Math.random() * 100000)}`
+      await db
+        .prepare(
+          `INSERT INTO rights (right_id, property_id, right_type, priority, creditor, amount, registration_date, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          rightId,
+          body.propertyId,
+          r.rightType,
+          r.priority,
+          r.creditor || '',
+          r.amount,
+          r.registrationDate || null,
+          r.notes || null
+        )
+        .run()
+    }
+  }
+
+  return c.json(
+    {
+      success: true,
+      data: { propertyId: body.propertyId },
+    },
+    201
+  )
+})
+
+// ------------------------------------------------------------------
 // API: 물건 상세 조회 (전체 분석 결과 포함)
 // GET /api/properties/:propertyId
 // ------------------------------------------------------------------
