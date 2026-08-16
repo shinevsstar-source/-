@@ -69,20 +69,20 @@
     const app = document.getElementById('app')
     app.innerHTML = `
       <div class="min-h-screen flex flex-col">
-        <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-20 flex-wrap gap-3">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-xl">
+        <header class="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-20 flex-wrap gap-2 sm:gap-3">
+          <div class="flex items-center gap-2 sm:gap-3">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-lg sm:text-xl flex-shrink-0">
               <i class="fas fa-gavel"></i>
             </div>
-            <div>
-              <h1 class="text-lg font-bold text-slate-800">부린이 경매 부트캠프</h1>
-              <p class="text-xs text-slate-500">초보자를 위한 실전 경매 권리분석 학습 플랫폼</p>
+            <div class="min-w-0">
+              <h1 class="text-sm sm:text-lg font-bold text-slate-800 truncate">부린이 경매 부트캠프</h1>
+              <p class="hidden sm:block text-xs text-slate-500">초보자를 위한 실전 경매 권리분석 학습 플랫폼</p>
             </div>
           </div>
-          <nav id="main-nav" class="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+          <nav id="main-nav" class="flex items-center gap-1 bg-slate-100 rounded-xl p-1 order-3 sm:order-none w-full sm:w-auto overflow-x-auto scroll-thin">
             ${NAV_ITEMS.map(
               (item) => `
-              <button class="nav-btn text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg flex items-center gap-1.5 transition ${
+              <button class="nav-btn text-[11px] sm:text-sm font-semibold px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg flex items-center gap-1 sm:gap-1.5 transition whitespace-nowrap flex-1 sm:flex-none justify-center ${
                 item.id === 'search' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'
               }" data-view="${item.id}">
                 <i class="fas ${item.icon}"></i><span>${item.label}</span>
@@ -95,9 +95,9 @@
           </div>
         </header>
 
-        <main class="flex-1 p-4 max-w-[1600px] w-full mx-auto overflow-x-auto">
+        <main class="flex-1 p-2.5 sm:p-4 max-w-[1600px] w-full mx-auto">
           <div id="intro-banner"></div>
-          <div id="view-search" class="flex gap-4"></div>
+          <div id="view-search" class="flex flex-col lg:flex-row gap-3 sm:gap-4"></div>
           <div id="view-academy" class="hidden"></div>
           <div id="view-case-study" class="hidden"></div>
         </main>
@@ -111,8 +111,8 @@
     renderIntroBanner()
 
     document.getElementById('view-search').innerHTML = `
-      <section id="left-panel" class="flex-[3] min-w-[420px] space-y-4"></section>
-      <section id="right-panel" class="flex-[2] min-w-[340px]"></section>
+      <section id="left-panel" class="w-full lg:flex-[3] space-y-3 sm:space-y-4 min-w-0"></section>
+      <section id="right-panel" class="w-full lg:flex-[2] min-w-0"></section>
     `
     renderLeftPanel()
     renderChatPanel()
@@ -225,8 +225,8 @@
 
   function rightRowTemplate(idx) {
     return `
-      <div class="right-row grid grid-cols-12 gap-1.5 items-center" data-idx="${idx}">
-        <select class="right-type col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs">
+      <div class="right-row grid grid-cols-2 sm:grid-cols-12 gap-1.5 items-center pb-2 mb-1 border-b border-slate-100 sm:pb-0 sm:mb-0 sm:border-0" data-idx="${idx}">
+        <select class="right-type col-span-2 sm:col-span-3 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs">
           <option value="저당권">저당권</option>
           <option value="전세권">전세권</option>
           <option value="임차권">임차권</option>
@@ -234,10 +234,10 @@
           <option value="가처분">가처분</option>
           <option value="기타">기타</option>
         </select>
-        <input type="number" class="right-priority col-span-1 border border-slate-300 rounded-lg px-1 py-2 text-xs text-center" placeholder="순위" value="${idx + 1}" min="1" />
-        <input type="text" class="right-creditor col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="채권자" />
-        <input type="number" class="right-amount col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="금액(원)" />
-        <button type="button" class="remove-right-row col-span-2 text-red-400 hover:text-red-600 text-xs">
+        <input type="number" class="right-priority col-span-1 sm:col-span-1 w-full border border-slate-300 rounded-lg px-1 py-2 text-xs text-center" placeholder="순위" value="${idx + 1}" min="1" />
+        <input type="text" class="right-creditor col-span-1 sm:col-span-3 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="채권자" />
+        <input type="number" class="right-amount col-span-2 sm:col-span-3 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs" placeholder="금액(원)" />
+        <button type="button" class="remove-right-row col-span-2 sm:col-span-2 text-red-400 hover:text-red-600 text-xs py-1 sm:py-0">
           <i class="fas fa-trash"></i> 삭제
         </button>
       </div>
@@ -248,19 +248,19 @@
     rightRowCount = 0
     const root = document.getElementById('register-modal-root')
     root.innerHTML = `
-      <div id="register-modal-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto scroll-thin">
-          <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
-            <h3 class="font-bold text-slate-800"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 새 물건 등록</h3>
+      <div id="register-modal-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-0 sm:p-4">
+        <div class="bg-white rounded-none sm:rounded-2xl shadow-xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto scroll-thin">
+          <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
+            <h3 class="font-bold text-slate-800 text-sm sm:text-base"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 새 물건 등록</h3>
             <button id="close-register-modal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
           </div>
-          <div class="p-6 space-y-4">
+          <div class="p-4 sm:p-6 space-y-4">
             <p class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">
               <i class="fas fa-info-circle mr-1"></i>
               경매마당, 대법원경매정보 등에서 확인한 물건 정보를 아래에 직접 입력해주세요. 입력한 값을 바탕으로 권리분석·배당·위험도가 자동 계산됩니다.
             </p>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="text-xs text-slate-500">사건번호(물건번호) *</label>
                 <input id="reg-propertyId" type="text" placeholder="예: 2024타경200001" value="${
@@ -285,7 +285,7 @@
               <input id="reg-address" type="text" placeholder="예: 서울시 강남구 강남대로 123, 101동 505호" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="text-xs text-slate-500">면적</label>
                 <input id="reg-area" type="text" placeholder="예: 59.5㎡" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
@@ -296,7 +296,7 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="text-xs text-slate-500">감정가(원) *</label>
                 <input id="reg-appraisalPrice" type="number" placeholder="500000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
@@ -921,25 +921,25 @@
   function renderChatPanel() {
     const right = document.getElementById('right-panel')
     right.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col h-[calc(100vh-7rem)] sticky top-20">
-        <div class="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
-          <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col h-[70vh] lg:h-[calc(100vh-7rem)] lg:sticky lg:top-20">
+        <div class="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center gap-2 flex-shrink-0">
+          <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 flex-shrink-0">
             <i class="fas fa-robot"></i>
           </div>
-          <div>
+          <div class="min-w-0">
             <p class="font-bold text-sm text-slate-800">소크라 <span class="font-normal text-slate-400">· 경매 튜터봇</span></p>
             <p class="text-[11px] text-slate-400">스스로 깨닫는 권리분석 학습</p>
           </div>
         </div>
 
-        <div id="chat-messages" class="flex-1 overflow-y-auto scroll-thin p-4 space-y-3"></div>
+        <div id="chat-messages" class="flex-1 overflow-y-auto scroll-thin p-3 sm:p-4 space-y-3"></div>
 
-        <div id="followup-container" class="px-4 pb-2 flex flex-wrap gap-1.5"></div>
+        <div id="followup-container" class="px-3 sm:px-4 pb-2 flex flex-wrap gap-1.5 flex-shrink-0"></div>
 
-        <div class="p-3 border-t border-slate-200">
+        <div class="p-2.5 sm:p-3 border-t border-slate-200 flex-shrink-0">
           <div class="flex gap-2">
             <input id="chat-input" type="text" placeholder="궁금한 점을 물어보세요..."
-              class="flex-1 border border-slate-300 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              class="flex-1 min-w-0 border border-slate-300 rounded-full px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             <button id="chat-send-btn" class="w-10 h-10 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center flex-shrink-0">
               <i class="fas fa-paper-plane"></i>
             </button>
@@ -1038,9 +1038,9 @@
     const doneCount = curriculum.filter((m) => progress[m.id]).length
 
     root.innerHTML = `
-      <div id="academy-root" class="flex gap-4">
-        <section class="flex-[2] min-w-[280px] space-y-3">
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+      <div id="academy-root" class="flex flex-col lg:flex-row gap-3 sm:gap-4">
+        <section class="w-full lg:flex-[2] space-y-3 min-w-0">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
             <h2 class="font-bold text-slate-800 flex items-center gap-2 mb-1">
               <i class="fas fa-graduation-cap text-indigo-600"></i> 아카데미 커리큘럼
             </h2>
@@ -1052,10 +1052,10 @@
             </div>
             <p class="text-[11px] text-slate-400 mt-1.5">${doneCount} / ${curriculum.length} 완료</p>
           </div>
-          <div id="academy-module-list" class="space-y-2"></div>
+          <div id="academy-module-list" class="space-y-2 lg:max-h-[60vh] lg:overflow-y-auto scroll-thin"></div>
         </section>
-        <section class="flex-[3] min-w-[360px]">
-          <div id="academy-content" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6"></div>
+        <section class="w-full lg:flex-[3] min-w-0">
+          <div id="academy-content" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6"></div>
         </section>
       </div>
     `
@@ -1342,13 +1342,13 @@
   function openCaseRegisterModal() {
     const root = document.getElementById('case-study-register-root')
     root.innerHTML = `
-      <div id="case-register-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto scroll-thin">
-          <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
-            <h3 class="font-bold text-slate-800"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 내 실전 사례 등록하기</h3>
+      <div id="case-register-overlay" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-0 sm:p-4">
+        <div class="bg-white rounded-none sm:rounded-2xl shadow-xl w-full max-w-xl h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto scroll-thin">
+          <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white rounded-t-2xl">
+            <h3 class="font-bold text-slate-800 text-sm sm:text-base"><i class="fas fa-plus-circle text-indigo-600 mr-1"></i> 내 실전 사례 등록하기</h3>
             <button id="close-case-register" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
           </div>
-          <div class="p-6 space-y-3">
+          <div class="p-4 sm:p-6 space-y-3">
             <p class="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">
               <i class="fas fa-info-circle mr-1"></i>
               본인이 직접 검증한 실제 사례만 등록해주세요. 등록된 내용은 "🙋 사용자 등록 사례(검증되지 않음)"로 표시되며, 개인정보(정확한 동호수 등)는 가급적 제외해주세요.
@@ -1357,7 +1357,7 @@
               <label class="text-xs text-slate-500">제목 *</label>
               <input id="cs-title" type="text" placeholder="예: 선순위 전세권 함정을 피한 사례" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="text-xs text-slate-500">지역 *</label>
                 <input id="cs-region" type="text" placeholder="예: 서울시 강남구" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
@@ -1374,7 +1374,7 @@
                 </select>
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="text-xs text-slate-500">감정가(원) *</label>
                 <input id="cs-appraisalPrice" type="number" placeholder="500000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
@@ -1384,7 +1384,7 @@
                 <input id="cs-winningBidPrice" type="number" placeholder="350000000" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="text-xs text-slate-500">신호등 판단 *</label>
                 <select id="cs-riskLevel" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm">
