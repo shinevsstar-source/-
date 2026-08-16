@@ -1,1 +1,107 @@
-h1 { font-family: Arial, Helvetica, sans-serif; }
+:root {
+  --safe: #16a34a;
+  --caution: #ca8a04;
+  --danger: #dc2626;
+}
+
+body {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+}
+
+/* 스크롤바 */
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 3px;
+}
+
+/* 챗봇 말풍선 */
+.chat-bubble {
+  max-width: 85%;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+.chat-bubble.bot {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px 14px 14px 2px;
+}
+.chat-bubble.user {
+  background: #4f46e5;
+  color: white;
+  border-radius: 14px 14px 2px 14px;
+}
+
+/* 위험도 뱃지 */
+.risk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.95rem;
+}
+.risk-badge.safe {
+  background: #dcfce7;
+  color: var(--safe);
+}
+.risk-badge.caution {
+  background: #fef9c3;
+  color: var(--caution);
+}
+.risk-badge.danger {
+  background: #fee2e2;
+  color: var(--danger);
+}
+
+/* 권리 카드 */
+.right-card {
+  border-left: 4px solid #cbd5e1;
+}
+.right-card.assumed {
+  border-left-color: var(--danger);
+  background: #fef2f2;
+}
+.right-card.malso-kijun {
+  border-left-color: #6366f1;
+  background: #eef2ff;
+}
+
+/* 로딩 스피너 */
+.spinner {
+  border: 3px solid #e2e8f0;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.followup-btn {
+  transition: all 0.15s ease;
+}
+.followup-btn:hover {
+  background: #4f46e5;
+  color: white;
+}
+
+.property-card {
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+.property-card:hover {
+  border-color: #4f46e5;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.15);
+}
+.property-card.active {
+  border-color: #4f46e5;
+  background: #eef2ff;
+}
