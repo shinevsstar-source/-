@@ -1016,6 +1016,7 @@
       const res = await axios.post('/api/chatbot/ask', {
         propertyId: state.currentPropertyId,
         question,
+        history: state.chatHistory.slice(0, -1).slice(-12),
       })
       document.getElementById('chat-loading')?.remove()
       const { answer, followupQuestions } = res.data.data

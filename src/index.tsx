@@ -4,10 +4,13 @@ import { serveStatic } from 'hono/cloudflare-workers'
 import { renderer } from './renderer'
 import { analyzeProperty, simulateDividend, estimateInvestment } from './lib/analysis'
 import { answerQuestion } from './lib/chatbot'
+import { answerQuestionWithLLM, type ChatTurn } from './lib/llm-chatbot'
 import type { Property, Right, PropertyAnalysis, CaseStudy } from './lib/types'
 
 type Bindings = {
   DB: D1Database
+  OPENAI_API_KEY?: string
+  OPENAI_BASE_URL?: string
 }
 
 const app = new Hono<{ Bindings: Bindings }>()
@@ -316,7 +319,11 @@ app.get('/api/properties/:propertyId/risk-assessment', async (c) => {
 // ------------------------------------------------------------------
 app.post('/api/chatbot/ask', async (c) => {
   const db = c.env.DB
-  const body = await c.req.json<{ propertyId?: string; question: string }>()
+  const body = await c.req.json<{
+    propertyId?: string
+    question: string
+    history?: ChatTurn[]
+  }>()
 
   if (!body.question) {
     return c.json(
@@ -335,7 +342,28 @@ app.post('/api/chatbot/ask', async (c) => {
     analysis = await loadAndAnalyze(db, body.propertyId)
   }
 
-  const { answer, followups } = answerQuestion(body.question, analysis)
+  let answer: string
+  let followups: string[]
+  let engine: 'llm' | 'rule' = 'rule'
+
+  try {
+    const result = await answerQuestionWithLLM(
+      body.question,
+      analysis,
+      Array.isArray(body.history) ? body.history : [],
+      { OPENAI_API_KEY: c.env.OPENAI_API_KEY, OPENAI_BASE_URL: c.env.OPENAI_BASE_URL }
+    )
+    answer = result.answer
+    followups = result.followups.length > 0 ? result.followups : answerQuestion(body.question, analysis).followups
+    engine = 'llm'
+  } catch (e) {
+    // LLM 호출 실패(키 미설정/네트워크 오류/타임아웃/파싱 실패) 시 규칙 기반 엔진으로 폴백
+    console.error('LLM chatbot failed, falling back to rule engine:', e)
+    const fallback = answerQuestion(body.question, analysis)
+    answer = fallback.answer
+    followups = fallback.followups
+    engine = 'rule'
+  }
 
   // 대화 로그 저장 (실패해도 무시)
   try {
@@ -353,6 +381,7 @@ app.post('/api/chatbot/ask', async (c) => {
       answer,
       riskLevel: analysis?.risk.risk_label,
       followupQuestions: followups,
+      engine,
     },
   })
 })

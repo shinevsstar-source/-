@@ -39,14 +39,14 @@
 - **점수제 판정**: 저당권 수, 전세권/임차권 존재, 배당 부족 등을 가중합산하여 30점 미만 🟢, 30~60점 🟡, 60점 이상 🔴
 - 각 위험 요인(factor)별 상세 설명 제공
 
-### 6. 소크라테스식 챗봇 "소크라" (우측 패널)
+### 6. 소크라테스식 챗봇 "소크라" (우측 패널) — LLM 연동 (신규)
 - 챗봇 이름: **소크라** (소크라테스식 문답 튜터링 컨셉에서 명명)
-- 규칙 기반(rule-based) 의도 매칭으로 매물 데이터 기반 10개 카테고리 질문에 응답:
-  위험도 / 말소기준권리 / 인수권리 / 배당순위 / 명도가능성 / 실투자금 / 입찰여부 / 저당권 설명 / 등기부등본 기초 / 감정가·낙찰가율
-- 매물 선택 없이도 답변 가능한 일반 개념 질문 6종 추가 지원: 전세권 / 임차권 / 공매 vs 경매 / 낙찰가·호가 / 사건번호 / 신호등 기준
-- 선택한 물건의 실제 분석 데이터를 근거로 답변 생성 (하드코딩된 정답이 아닌 동적 계산 결과 활용)
-- 후속 질문(followup) 버튼 제공으로 자연스러운 학습 흐름 유도
+- **1차: LLM(OpenAI 호환, `gpt-5-mini`) 기반 자유 질의응답** — 선택한 물건의 실제 분석 데이터(권리목록/말소기준권리/배당결과/위험도/실투자금)를 시스템 프롬프트 컨텍스트로 주입하여, 데이터에 없는 숫자를 지어내지 않고 실제 계산값만 근거로 답변. 최근 대화 이력(최대 12턴)도 함께 전달해 문맥을 유지하며, 소크라테스식 페르소나(정답을 바로 주기보다 근거+되묻는 질문)를 시스템 프롬프트로 고정
+- **2차: 규칙 기반(rule-based) 폴백** — LLM 키 미설정/네트워크 오류/타임아웃(30초)/응답 파싱 실패 시 자동으로 기존 키워드 매칭 엔진(`src/lib/chatbot.ts`)으로 전환되어 서비스 중단 없이 항상 답변 제공. 매물 데이터 기반 10개 카테고리(위험도/말소기준권리/인수권리/배당순위/명도가능성/실투자금/입찰여부/저당권/등기부등본/감정가·낙찰가율) + 매물 선택 없이도 답변 가능한 일반 개념 6종(전세권/임차권/공매vs경매/낙찰가·호가/사건번호/신호등기준) 지원
+- 응답에는 실제 사용된 엔진(`engine: "llm" | "rule"`)이 포함되어 디버깅 가능
+- 후속 질문(followup) 버튼 제공으로 자연스러운 학습 흐름 유도 (LLM이 대화 맥락에 맞게 동적 생성, 폴백 시에는 사전 정의된 질문 사용)
 - 대화 로그는 D1 `chat_logs` 테이블에 기록
+- 관련 파일: `src/lib/llm-chatbot.ts` (LLM 호출/프롬프트/컨텍스트 빌더), `src/lib/chatbot.ts` (폴백 규칙 엔진)
 
 ### 7. 사건번호 검색 → 즉시분석/등록 플로우 (신규)
 - 검색창에 `2024타경100001` 같은 사건번호 형식(`/^\d{4}타(경|기|정|공)\d+$/`)을 정확히 입력하면:
@@ -77,7 +77,7 @@
 | POST | `/api/properties/:propertyId/rights` | 권리 정보 추가 |
 | POST | `/api/properties/:propertyId/simulate-dividend` | 낙찰가 기준 배당 재계산 (body: `{ auctionPrice }`) |
 | GET | `/api/properties/:propertyId/risk-assessment` | 위험도 평가만 조회 |
-| POST | `/api/chatbot/ask` | 챗봇 질의응답 (body: `{ propertyId?, question }`) |
+| POST | `/api/chatbot/ask` | 챗봇 질의응답 (body: `{ propertyId?, question, history?: {role:'user'|'bot', text}[] }`, LLM 우선 응답 후 실패 시 규칙기반 폴백, 응답에 `engine: "llm"|"rule"` 포함) |
 | GET | `/api/case-studies` | 실전사례 목록 (쿼리: `risk=safe\|caution\|danger`, `difficulty=`, `buildingType=`, `source=example\|user`) |
 | GET | `/api/case-studies/:caseId` | 실전사례 상세 |
 | POST | `/api/case-studies` | 실전사례 등록 (body: `title, region, buildingType, appraisalPrice, winningBidPrice, riskLevel, rightsSummary, lessonsLearned, difficulty?, evictionStory?, submittedBy?` 등; 항상 `is_example=0, verified=0`으로 저장) |
@@ -89,7 +89,8 @@
   - `rights`: 등기부등본 을구 권리 (권리종류/우선순위/채권자/금액)
   - `chat_logs`: 챗봇 대화 기록
   - `case_studies`: 실전사례 (제목/지역/건물유형/감정가/낙찰가/신호등/권리요약/배당요약/배운점/명도과정/함정, `is_example` 플래그로 학습용 예시(1)와 사용자 등록(0) 구분, `verified` 플래그로 검증여부 표시)
-- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/chatbot.ts` (챗봇 튜터 "소크라" Q&A 엔진)
+- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/llm-chatbot.ts` (챗봇 튜터 "소크라" LLM Q&A 엔진, 1차 응답), `src/lib/chatbot.ts` (규칙기반 Q&A 엔진, LLM 실패 시 폴백)
+- **외부 연동**: OpenAI 호환 LLM API (`OPENAI_API_KEY`, `OPENAI_BASE_URL` 환경변수 — 로컬은 `.dev.vars`, 프로덕션은 `wrangler secret put`으로 관리, 절대 코드/git에 커밋하지 않음)
 - **정적 콘텐츠**: `public/static/academy-data.js` (`window.ACADEMY_CURRICULUM`) — 아카데미 6개 모듈 콘텐츠, DB 미사용
 - 물건 샘플 데이터 4건 (`seed.sql`): 🟢 안전 1건, 🟡 주의 1건(배당부족), 🔴 위험 2건(가압류형/선순위인수형)
 - 실전사례 샘플 데이터 4건 (`seed_case_studies.sql`): 🟢 안전/🟡 주의/🔴 위험 신호등 각각 포함, 전부 `is_example=1`
@@ -135,7 +136,7 @@
 ## 🔜 추천 다음 단계
 1. README에 명시된 위 미구현 기능 중 우선순위 정하여 Phase 2 착수 (마이페이지/커뮤니티는 로그인 아키텍처 확정 필요)
 2. 사용자 등록 실전사례/물건에 대한 신고·검증(관리자 승인) 플로우 추가
-3. 챗봇 고도화 — LLM 연동으로 자유 질의응답 확장 (현재는 규칙 기반 키워드 매칭)
+3. ~~챗봇 고도화 — LLM 연동으로 자유 질의응답 확장~~ ✅ 완료 (LLM 1차 응답 + 규칙기반 폴백 구조로 구현됨). 다음 단계로는 스트리밍 응답(타이핑 효과) UI, 프롬프트/컨텍스트 토큰 최적화, LLM 답변에 대한 사용자 피드백(👍/👎) 수집 고려
 4. GitHub 연동 및 Cloudflare Pages 프로덕션 배포
 
 ## 🖥️ 로컬 개발
