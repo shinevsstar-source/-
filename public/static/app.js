@@ -59,9 +59,9 @@
           </div>
         </header>
 
-        <main class="flex-1 grid grid-cols-1 lg:grid-cols-5 gap-4 p-4 max-w-[1600px] w-full mx-auto">
-          <section id="left-panel" class="lg:col-span-3 space-y-4"></section>
-          <section id="right-panel" class="lg:col-span-2"></section>
+        <main class="flex-1 flex gap-4 p-4 max-w-[1600px] w-full mx-auto overflow-x-auto">
+          <section id="left-panel" class="flex-[3] min-w-[420px] space-y-4"></section>
+          <section id="right-panel" class="flex-[2] min-w-[340px]"></section>
         </main>
       </div>
     `
