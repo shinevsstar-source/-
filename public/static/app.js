@@ -172,7 +172,7 @@
     document.getElementById('search-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') doSearch()
     })
-    document.getElementById('open-register-btn').addEventListener('click', openRegisterModal)
+    document.getElementById('open-register-btn').addEventListener('click', () => openRegisterModal())
 
     loadPropertyList('')
   }
@@ -445,10 +445,16 @@
 
   function doSearch() {
     const query = document.getElementById('search-input').value.trim()
+    // 사건번호를 정확히 입력한 경우: 목록에서 또 클릭할 필요 없이 바로 상세 분석으로 진입 시도
+    if (CASE_NUMBER_PATTERN.test(query)) {
+      selectProperty(query, { fallbackToList: true })
+      return
+    }
     loadPropertyList(query)
   }
 
-  async function selectProperty(propertyId) {
+  async function selectProperty(propertyId, options) {
+    const opts = options || {}
     state.currentPropertyId = propertyId
     // 물건 리스트 active 표시 갱신
     document.querySelectorAll('.property-card').forEach((c) => {
@@ -467,6 +473,13 @@
       addChatMessage('bot', `"${propertyId}" 물건을 선택했어요! 무엇이든 물어보세요. 예: "이 물건의 위험도는?"`)
       renderFollowups(RECOMMENDED_QUESTIONS)
     } catch (e) {
+      const notFound = e.response && e.response.status === 404
+      if (notFound && opts.fallbackToList) {
+        // 사건번호 검색인데 DB에 없는 경우 → 목록 영역에 등록 CTA를 보여줌
+        container.innerHTML = ''
+        loadPropertyList(propertyId)
+        return
+      }
       container.innerHTML = `<div class="bg-white rounded-2xl shadow-sm border border-red-200 p-6 text-red-500 text-sm">물건 정보를 불러오는 중 오류가 발생했습니다.</div>`
     }
   }
