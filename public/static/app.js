@@ -527,6 +527,79 @@
 
   const RISK_LEVEL_CLASS = { safe: 'safe', caution: 'caution', danger: 'danger' }
 
+  // 위험도/인수권리/배당부족을 종합해 "낙찰까지 진행 가능한지" 최종 결론을 만든다
+  function buildConclusion(analysis) {
+    const { rights, dividend, risk, investment } = analysis
+    const assumedRights = rights.filter((r) => r.is_assumed)
+    const underDividend = dividend.dividends.filter(
+      (d) => (d.right_type === '전세권' || d.right_type === '임차권') && d.dividend_amount === 0
+    )
+
+    const hasSeizure = rights.some((r) => r.right_type === '가압류' || r.right_type === '가처분')
+
+    const checklist = [
+      { label: '인수해야 하는 선순위 권리 없음', pass: assumedRights.length === 0 },
+      { label: '가압류·가처분 등 법적 분쟁 요소 없음', pass: !hasSeizure },
+      { label: '배당을 못 받는 임차인(명도 저항 가능성) 없음', pass: underDividend.length === 0 },
+      { label: '예상 총 소요자금이 감정가 이내', pass: investment.total_investment <= analysis.property.appraisal_price },
+    ]
+
+    let verdict, verdictClass, verdictIcon
+    if (risk.risk_level === 'safe') {
+      verdict = '지금 조건이라면 낙찰까지 진행을 고려해볼 수 있는 물건입니다.'
+      verdictClass = 'safe'
+      verdictIcon = 'fa-circle-check'
+    } else if (risk.risk_level === 'caution') {
+      verdict = '진행은 가능하지만 명도 협의 등 넘어야 할 변수가 있습니다. 신중히 검토 후 결정하세요.'
+      verdictClass = 'caution'
+      verdictIcon = 'fa-triangle-exclamation'
+    } else {
+      verdict = risk.override_reason
+        ? `${risk.override_reason} 이 상태로는 낙찰까지 진행하지 않는 것을 권장합니다.`
+        : '위험 요소가 커서 초보자는 낙찰까지 진행하지 않는 것을 권장합니다.'
+      verdictClass = 'danger'
+      verdictIcon = 'fa-circle-xmark'
+    }
+
+    return { checklist, verdict, verdictClass, verdictIcon }
+  }
+
+  const VERDICT_STYLE = {
+    safe: { bg: 'bg-green-50', border: 'border-green-200', text: 'text-green-700', icon: 'text-green-600' },
+    caution: { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', icon: 'text-amber-600' },
+    danger: { bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-700', icon: 'text-red-600' },
+  }
+
+  function renderConclusionCard(analysis) {
+    const { checklist, verdict, verdictClass, verdictIcon } = buildConclusion(analysis)
+    const style = VERDICT_STYLE[verdictClass]
+    const checklistHtml = checklist
+      .map(
+        (c) => `
+      <li class="flex items-center gap-2">
+        <i class="fas ${c.pass ? 'fa-check-circle text-green-500' : 'fa-times-circle text-red-500'}"></i>
+        <span class="${c.pass ? 'text-slate-600' : 'text-slate-700 font-medium'}">${escapeHtml(c.label)}</span>
+      </li>`
+      )
+      .join('')
+
+    return `
+      <div class="rounded-xl border ${style.border} ${style.bg} p-4">
+        <p class="text-[11px] font-semibold text-slate-400 mb-2 tracking-wide">
+          <i class="fas fa-flag-checkered mr-1"></i>결론 · 낙찰까지 진행 가능 여부
+        </p>
+        <ul class="space-y-1.5 text-sm mb-3">${checklistHtml}</ul>
+        <div class="flex items-start gap-2 pt-3 border-t ${style.border}">
+          <i class="fas ${verdictIcon} ${style.icon} mt-0.5"></i>
+          <p class="text-sm font-semibold ${style.text} leading-relaxed">${escapeHtml(verdict)}</p>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2">
+          <i class="fas fa-info-circle mr-1"></i>본 결론은 입력된 데이터 기반 참고용 판단이며, 실제 입찰 전 등기부등본 원본 확인과 임장(현장 방문)이 반드시 필요합니다.
+        </p>
+      </div>
+    `
+  }
+
   function renderAnalysis(analysis) {
     const { property, rights, malso_kijun_right, dividend, risk, investment } = analysis
     const container = document.getElementById('analysis-container')
@@ -558,6 +631,9 @@
             </div>
           </div>
         </div>
+
+        <!-- 종합 결론 -->
+        ${renderConclusionCard(analysis)}
 
         <!-- 탭 -->
         <div class="border-b border-slate-200 flex gap-1 text-sm">
