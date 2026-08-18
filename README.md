@@ -74,6 +74,13 @@
 - 아카데미 탭: 모바일에서 모듈목록/본문이 세로로 쌓이고, 데스크톱에서만 좌우 2단 + 모듈목록 내부 스크롤
 - 물건 등록/사례 등록 모달: 모바일에서 전체화면으로 전환, 입력 필드 그리드(`grid-cols-2/3`)가 1열로 재배치, 권리 입력 행(등기부등본)도 2열 스택으로 축소
 
+### 11. 대법원 경매정보 "베스트 에포트" 자동조회 (신규)
+- 물건 등록 모달의 관할법원 입력란 옆 **"자동조회" 버튼**으로, 사건번호+관할법원을 입력하면 대법원 법원경매정보(courtauction.go.kr) 내부 API를 서버(Cloudflare Workers)에서 직접 호출해 사건 정보를 가져옴
+- 조회 성공 시 **주소/법원명/감정가/매각기일**을 등록 폼에 자동으로 채워줌 (사용자가 확인 후 등록)
+- **"베스트 에포트" 방식**: 대법원 사이트는 공식 오픈API가 없고 자동화 호출에 민감해(WebSquare SPA + 안티봇) 빠른 연속조회 시 IP가 일시 차단될 수 있음. 자동조회가 실패/차단/미발견되어도 에러로 처리하지 않고 상태 메시지만 보여준 뒤 **기존 수동입력 플로우로 자연스럽게 전환** — 항상 수동 입력이 가능하므로 기능 자체가 막히지 않음
+- 관할법원은 여전히 자유텍스트 입력이며, 서버가 대법원 법원코드 60여개 정적 테이블(`src/lib/data/court-codes.json`)에서 이름 매칭(완전일치 → "지방법원/지법/지원" 등 접미사 제거 후 매칭 → 부분일치 순)을 수행해 법원코드로 변환함
+- 실제 라이브 테스트로 검증됨: 사건번호+관할법원을 정확히 입력하면 실제 주소·감정가·매각기일이 조회됨 (예: `2025타경1000`, `서울중앙지방법원`)
+
 ## 📍 API 엔드포인트 요약
 
 | Method | Path | 설명|
@@ -88,6 +95,8 @@
 | GET | `/api/case-studies` | 실전사례 목록 (쿼리: `risk=safe\|caution\|danger`, `difficulty=`, `buildingType=`, `source=example\|user`) |
 | GET | `/api/case-studies/:caseId` | 실전사례 상세 |
 | POST | `/api/case-studies` | 실전사례 등록 (body: `title, region, buildingType, appraisalPrice, winningBidPrice, riskLevel, rightsSummary, lessonsLearned, difficulty?, evictionStory?, submittedBy?` 등; 항상 `is_example=0, verified=0`으로 저장) |
+| GET | `/api/court-auction/courts` | 대법원 법원코드 목록 조회 (관할법원 자동조회 매칭용, 60여개 정적 테이블) |
+| POST | `/api/court-auction/lookup` | 대법원 경매정보 "베스트 에포트" 자동조회 (body: `{ court, caseNumber }`, 응답 `data.status: 'success'\|'not_found'\|'blocked'\|'error'` + 성공 시 주소/법원명/감정가/매각기일 등) |
 
 ## 💾 데이터 아키텍처
 - **저장소**: Cloudflare D1 (SQLite 기반)
@@ -96,9 +105,9 @@
   - `rights`: 등기부등본 을구 권리 (권리종류/우선순위/채권자/금액)
   - `chat_logs`: 챗봇 대화 기록
   - `case_studies`: 실전사례 (제목/지역/건물유형/감정가/낙찰가/신호등/권리요약/배당요약/배운점/명도과정/함정, `is_example` 플래그로 학습용 예시(1)와 사용자 등록(0) 구분, `verified` 플래그로 검증여부 표시)
-- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/llm-chatbot.ts` (챗봇 튜터 "소크라" LLM Q&A 엔진, 1차 응답), `src/lib/chatbot.ts` (규칙기반 Q&A 엔진, LLM 실패 시 폴백)
-- **외부 연동**: OpenAI 호환 LLM API (`OPENAI_API_KEY`, `OPENAI_BASE_URL` 환경변수 — 로컬은 `.dev.vars`, 프로덕션은 `wrangler secret put`으로 관리, 절대 코드/git에 커밋하지 않음)
-- **정적 콘텐츠**: `public/static/academy-data.js` (`window.ACADEMY_CURRICULUM`) — 아카데미 6개 모듈 콘텐츠, DB 미사용
+- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/llm-chatbot.ts` (챗봇 튜터 "소크라" LLM Q&A 엔진, 1차 응답), `src/lib/chatbot.ts` (규칙기반 Q&A 엔진, LLM 실패 시 폴백), `src/lib/court-auction.ts` (대법원 경매정보 "베스트 에포트" 자동조회 — 세션 warmup+쿠키 기반으로 대법원 내부 API 직접 호출, 법원명 매칭, 사건번호 정규화)
+- **외부 연동**: OpenAI 호환 LLM API (`OPENAI_API_KEY`, `OPENAI_BASE_URL` 환경변수 — 로컬은 `.dev.vars`, 프로덕션은 `wrangler secret put`으로 관리, 절대 코드/git에 커밋하지 않음), 대법원 법원경매정보(courtauction.go.kr) 비공식 내부 API (공식 오픈API 아님, 베스트 에포트 방식)
+- **정적 콘텐츠**: `public/static/academy-data.js` (`window.ACADEMY_CURRICULUM`) — 아카데미 6개 모듈 콘텐츠, DB 미사용 / `src/lib/data/court-codes.json` — 대법원 법원코드 60여개 정적 테이블(관할법원 이름→코드 매칭용), DB 미사용
 - 물건 샘플 데이터 4건 (`seed.sql`): 🟢 안전 1건, 🟡 주의 1건(배당부족), 🔴 위험 2건(가압류형/선순위인수형)
 - 실전사례 샘플 데이터 4건 (`seed_case_studies.sql`): 🟢 안전/🟡 주의/🔴 위험 신호등 각각 포함, 전부 `is_example=1`
 

@@ -5,6 +5,7 @@ import { renderer } from './renderer'
 import { analyzeProperty, simulateDividend, estimateInvestment } from './lib/analysis'
 import { answerQuestion } from './lib/chatbot'
 import { answerQuestionWithLLM, type ChatTurn } from './lib/llm-chatbot'
+import { lookupCourtCase, COURT_CODES } from './lib/court-auction'
 import type { Property, Right, PropertyAnalysis, CaseStudy } from './lib/types'
 
 type Bindings = {
@@ -62,6 +63,46 @@ app.get('/api/properties/search', async (c) => {
   const { results } = await stmt.all<Property>()
 
   return c.json({ success: true, data: results, total: results.length })
+})
+
+// ------------------------------------------------------------------
+// API: 대법원 법원코드 목록 조회 (관할법원 자동완성용)
+// GET /api/court-auction/courts
+// ------------------------------------------------------------------
+app.get('/api/court-auction/courts', async (c) => {
+  return c.json({ success: true, data: COURT_CODES })
+})
+
+// ------------------------------------------------------------------
+// API: 대법원 경매정보 "베스트 에포트" 자동조회
+// 사건번호 + 관할법원을 입력하면 대법원 내부 API를 직접 호출해
+// 사건 정보를 가져온다. 대법원 사이트는 공식 오픈API가 없고 자동화에
+// 민감하여 IP 차단이 발생할 수 있으므로, 실패/차단 시에도 항상
+// success:true + status 필드로 결과를 알려 프론트엔드가 수동입력
+// 폴백으로 자연스럽게 전환할 수 있게 한다 (예외를 던지지 않음).
+// POST /api/court-auction/lookup  { court, caseNumber }
+// ------------------------------------------------------------------
+app.post('/api/court-auction/lookup', async (c) => {
+  const body = await c.req.json<{ court?: string; caseNumber?: string }>().catch(() => ({}))
+  const court = (body.court || '').trim()
+  const caseNumber = (body.caseNumber || '').trim()
+
+  if (!court || !caseNumber) {
+    return c.json(
+      {
+        success: false,
+        error: 'INVALID_REQUEST',
+        message: '관할법원과 사건번호를 모두 입력해주세요.',
+      },
+      400
+    )
+  }
+
+  const result = await lookupCourtCase({ courtNameOrCode: court, caseNumber })
+
+  // 자동조회 자체(HTTP 처리)는 정상적으로 끝났으므로 success: true.
+  // 실제 조회 성공 여부는 data.status(success/not_found/blocked/error)로 판단.
+  return c.json({ success: true, data: result })
 })
 
 // ------------------------------------------------------------------

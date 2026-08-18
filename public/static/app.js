@@ -292,9 +292,16 @@
               </div>
               <div>
                 <label class="text-xs text-slate-500">관할법원</label>
-                <input id="reg-court" type="text" placeholder="예: 서울중앙지방법원" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                <div class="flex gap-2 mt-1">
+                  <input id="reg-court" type="text" placeholder="예: 서울중앙지방법원" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+                  <button type="button" id="court-auction-lookup-btn" title="대법원 경매정보에서 사건번호+관할법원으로 자동조회를 시도합니다. 실패 시 직접 입력하면 됩니다." class="shrink-0 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 whitespace-nowrap">
+                    <i class="fas fa-search mr-1"></i>자동조회
+                  </button>
+                </div>
               </div>
             </div>
+
+            <div id="court-auction-lookup-status" class="hidden text-xs rounded-lg p-3"></div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -344,9 +351,88 @@
     })
     document.getElementById('add-right-row').addEventListener('click', () => addRightRow())
     document.getElementById('submit-register').addEventListener('click', submitRegister)
+    document.getElementById('court-auction-lookup-btn').addEventListener('click', runCourtAuctionLookup)
 
     // 기본으로 권리 1행 추가
     addRightRow()
+  }
+
+  // ------------------------------------------------------------------
+  // 대법원 경매정보 "베스트 에포트" 자동조회
+  // 사건번호 + 관할법원 입력 후 버튼 클릭 시 서버(/api/court-auction/lookup)를
+  // 통해 대법원 내부 API를 조회한다. 대법원 사이트는 자동화에 민감해서
+  // 항상 성공을 보장하지 못하므로(IP 차단 등), 실패해도 에러로 취급하지
+  // 않고 기존 수동입력 필드를 그대로 사용할 수 있도록 안내만 한다.
+  // ------------------------------------------------------------------
+  async function runCourtAuctionLookup() {
+    const statusEl = document.getElementById('court-auction-lookup-status')
+    const btn = document.getElementById('court-auction-lookup-btn')
+    const court = document.getElementById('reg-court').value.trim()
+    const caseNumber = document.getElementById('reg-propertyId').value.trim()
+
+    const showStatus = (variant, message) => {
+      const styles = {
+        loading: 'bg-slate-50 text-slate-500 border border-slate-200',
+        success: 'bg-green-50 text-green-700 border border-green-200',
+        warn: 'bg-amber-50 text-amber-700 border border-amber-200',
+        error: 'bg-red-50 text-red-600 border border-red-100',
+      }
+      statusEl.className = `text-xs rounded-lg p-3 ${styles[variant] || styles.warn}`
+      statusEl.innerHTML = message
+      statusEl.classList.remove('hidden')
+    }
+
+    if (!court || !caseNumber) {
+      showStatus('warn', '<i class="fas fa-exclamation-triangle mr-1"></i>사건번호와 관할법원을 먼저 입력해주세요.')
+      return
+    }
+
+    btn.disabled = true
+    const originalBtnHtml = btn.innerHTML
+    btn.innerHTML = '<div class="spinner" style="width:12px;height:12px;border-width:2px;display:inline-block;"></div>'
+    showStatus('loading', '<i class="fas fa-circle-notch fa-spin mr-1"></i>대법원 경매정보에서 조회 중입니다... (실패 시 직접 입력하시면 됩니다)')
+
+    try {
+      const res = await axios.post('/api/court-auction/lookup', { court, caseNumber })
+      const result = res.data?.data
+
+      if (result?.status === 'success' && result.data) {
+        const d = result.data
+        if (d.address) document.getElementById('reg-address').value = d.address
+        if (d.courtName) document.getElementById('reg-court').value = d.courtName
+
+        // 매각기일 이력 중 감정가가 있는 가장 최근 행을 사용
+        const withAppraisal = (d.schedule || []).filter((s) => s.appraisalPrice)
+        if (withAppraisal.length > 0) {
+          const latest = withAppraisal[withAppraisal.length - 1]
+          if (latest.appraisalPrice) {
+            document.getElementById('reg-appraisalPrice').value = latest.appraisalPrice
+          }
+          if (latest.saleDate) {
+            // datetime-local 입력 형식(YYYY-MM-DDTHH:mm)에 맞춰 날짜만 채움
+            document.getElementById('reg-auctionDatetime').value = `${latest.saleDate}T10:00`
+          }
+        }
+
+        showStatus(
+          'success',
+          `<i class="fas fa-check-circle mr-1"></i>${escapeHtml(result.message)} ${
+            d.caseName ? `(${escapeHtml(d.caseName)})` : ''
+          }`
+        )
+      } else if (result?.status === 'blocked') {
+        showStatus('warn', `<i class="fas fa-ban mr-1"></i>${escapeHtml(result.message)}`)
+      } else if (result?.status === 'not_found') {
+        showStatus('warn', `<i class="fas fa-question-circle mr-1"></i>${escapeHtml(result.message)}`)
+      } else {
+        showStatus('warn', `<i class="fas fa-exclamation-triangle mr-1"></i>${escapeHtml(result?.message || '자동조회에 실패했습니다. 직접 입력해주세요.')}`)
+      }
+    } catch (e) {
+      showStatus('error', '<i class="fas fa-times-circle mr-1"></i>자동조회 요청 중 오류가 발생했습니다. 직접 입력해주세요.')
+    } finally {
+      btn.disabled = false
+      btn.innerHTML = originalBtnHtml
+    }
   }
 
   function addRightRow() {
