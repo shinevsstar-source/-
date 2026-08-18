@@ -81,6 +81,14 @@
 - 관할법원은 여전히 자유텍스트 입력이며, 서버가 대법원 법원코드 60여개 정적 테이블(`src/lib/data/court-codes.json`)에서 이름 매칭(완전일치 → "지방법원/지법/지원" 등 접미사 제거 후 매칭 → 부분일치 순)을 수행해 법원코드로 변환함
 - 실제 라이브 테스트로 검증됨: 사건번호+관할법원을 정확히 입력하면 실제 주소·감정가·매각기일이 조회됨 (예: `2025타경1000`, `서울중앙지방법원`)
 
+### 12. 등기부등본 PDF "베스트 에포트" 자동분석 (신규)
+- 물건 등록 모달의 "등기부등본 을구 권리" 섹션에서 **"등기부등본 PDF 업로드" 버튼**으로 등기사항전부증명서 PDF를 업로드하면, 서버(Cloudflare Workers)가 PDF 텍스트를 추출해 을구(소유권 이외 권리사항)의 저당권/전세권/임차권/가압류/가처분 항목을 자동으로 인식해 등록 폼에 채워줌
+- **"베스트 에포트" 방식**: 등기부등본도 공식 오픈API가 없고 PDF 레이아웃이 열람 방식마다 조금씩 달라 100% 인식을 보장할 수 없음. 파싱 실패/부분실패/을구 없음 등 어떤 경우에도 예외 없이 명확한 상태 메시지만 보여준 뒤 **기존 수동입력("권리 추가" 버튼) 플로우로 자연스럽게 전환**
+- 인식된 항목은 사용자가 등록 전 원본 등기부등본과 반드시 대조 확인하도록 안내 문구를 표시하며, 절대 추측한 숫자를 단정적으로 확정하지 않음
+- "N번OO등기말소" 같은 말소 등기를 감지해 이미 소멸된 권리는 자동으로 결과에서 제외함
+- Cloudflare Workers 런타임 전용 PDF.js 래퍼인 `unpdf` 라이브러리로 파일시스템 접근 없이 서버리스 환경에서 PDF 텍스트를 추출
+- 업로드 파일은 PDF만 허용, 최대 10MB로 제한
+
 ## 📍 API 엔드포인트 요약
 
 | Method | Path | 설명|
@@ -97,6 +105,7 @@
 | POST | `/api/case-studies` | 실전사례 등록 (body: `title, region, buildingType, appraisalPrice, winningBidPrice, riskLevel, rightsSummary, lessonsLearned, difficulty?, evictionStory?, submittedBy?` 등; 항상 `is_example=0, verified=0`으로 저장) |
 | GET | `/api/court-auction/courts` | 대법원 법원코드 목록 조회 (관할법원 자동조회 매칭용, 60여개 정적 테이블) |
 | POST | `/api/court-auction/lookup` | 대법원 경매정보 "베스트 에포트" 자동조회 (body: `{ court, caseNumber }`, 응답 `data.status: 'success'\|'not_found'\|'blocked'\|'error'` + 성공 시 주소/법원명/감정가/매각기일 등) |
+| POST | `/api/registry/parse-pdf` | 등기부등본 PDF "베스트 에포트" 자동분석 (multipart/form-data, `file` 필드에 PDF, 최대 10MB, 응답 `data.status: 'success'\|'partial'\|'not_found'\|'error'` + 성공/부분성공 시 `address`, `rights[]`(권리종류/우선순위/채권자/금액/등기일), `warnings[]`) |
 
 ## 💾 데이터 아키텍처
 - **저장소**: Cloudflare D1 (SQLite 기반)
@@ -105,8 +114,8 @@
   - `rights`: 등기부등본 을구 권리 (권리종류/우선순위/채권자/금액)
   - `chat_logs`: 챗봇 대화 기록
   - `case_studies`: 실전사례 (제목/지역/건물유형/감정가/낙찰가/신호등/권리요약/배당요약/배운점/명도과정/함정, `is_example` 플래그로 학습용 예시(1)와 사용자 등록(0) 구분, `verified` 플래그로 검증여부 표시)
-- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/llm-chatbot.ts` (챗봇 튜터 "소크라" LLM Q&A 엔진, 1차 응답), `src/lib/chatbot.ts` (규칙기반 Q&A 엔진, LLM 실패 시 폴백), `src/lib/court-auction.ts` (대법원 경매정보 "베스트 에포트" 자동조회 — 세션 warmup+쿠키 기반으로 대법원 내부 API 직접 호출, 법원명 매칭, 사건번호 정규화)
-- **외부 연동**: OpenAI 호환 LLM API (`OPENAI_API_KEY`, `OPENAI_BASE_URL` 환경변수 — 로컬은 `.dev.vars`, 프로덕션은 `wrangler secret put`으로 관리, 절대 코드/git에 커밋하지 않음), 대법원 법원경매정보(courtauction.go.kr) 비공식 내부 API (공식 오픈API 아님, 베스트 에포트 방식)
+- **비즈니스 로직**: `src/lib/analysis.ts` (권리분석/배당/위험도/투자금 계산), `src/lib/llm-chatbot.ts` (챗봇 튜터 "소크라" LLM Q&A 엔진, 1차 응답), `src/lib/chatbot.ts` (규칙기반 Q&A 엔진, LLM 실패 시 폴백), `src/lib/court-auction.ts` (대법원 경매정보 "베스트 에포트" 자동조회 — 세션 warmup+쿠키 기반으로 대법원 내부 API 직접 호출, 법원명 매칭, 사건번호 정규화), `src/lib/registry-pdf.ts` (등기부등본 PDF "베스트 에포트" 자동분석 — `unpdf`로 텍스트 추출 후 을구 섹션 파싱, 권리유형 분류, 채권자/금액/등기일 추출, 말소 항목 제외)
+- **외부 연동**: OpenAI 호환 LLM API (`OPENAI_API_KEY`, `OPENAI_BASE_URL` 환경변수 — 로컬은 `.dev.vars`, 프로덕션은 `wrangler secret put`으로 관리, 절대 코드/git에 커밋하지 않음), 대법원 법원경매정보(courtauction.go.kr) 비공식 내부 API (공식 오픈API 아님, 베스트 에포트 방식), `unpdf`(PDF.js Cloudflare Workers 래퍼) — 외부 API가 아닌 npm 라이브러리로 서버 내에서 PDF 텍스트 추출
 - **정적 콘텐츠**: `public/static/academy-data.js` (`window.ACADEMY_CURRICULUM`) — 아카데미 6개 모듈 콘텐츠, DB 미사용 / `src/lib/data/court-codes.json` — 대법원 법원코드 60여개 정적 테이블(관할법원 이름→코드 매칭용), DB 미사용
 - 물건 샘플 데이터 4건 (`seed.sql`): 🟢 안전 1건, 🟡 주의 1건(배당부족), 🔴 위험 2건(가압류형/선순위인수형)
 - 실전사례 샘플 데이터 4건 (`seed_case_studies.sql`): 🟢 안전/🟡 주의/🔴 위험 신호등 각각 포함, 전부 `is_example=1`

@@ -6,6 +6,7 @@ import { analyzeProperty, simulateDividend, estimateInvestment } from './lib/ana
 import { answerQuestion } from './lib/chatbot'
 import { answerQuestionWithLLM, type ChatTurn } from './lib/llm-chatbot'
 import { lookupCourtCase, COURT_CODES } from './lib/court-auction'
+import { parseRegistryPdf } from './lib/registry-pdf'
 import type { Property, Right, PropertyAnalysis, CaseStudy } from './lib/types'
 
 type Bindings = {
@@ -102,6 +103,55 @@ app.post('/api/court-auction/lookup', async (c) => {
 
   // 자동조회 자체(HTTP 처리)는 정상적으로 끝났으므로 success: true.
   // 실제 조회 성공 여부는 data.status(success/not_found/blocked/error)로 판단.
+  return c.json({ success: true, data: result })
+})
+
+// ------------------------------------------------------------------
+// API: 등기부등본(등기사항전부증명서) PDF "베스트 에포트" 자동 파싱
+// POST /api/registry/parse-pdf  (multipart/form-data, field name: "file")
+//
+// 등기소마다 PDF 레이아웃이 조금씩 달라 100% 인식을 보장하지 않으므로,
+// 항상 success: true(HTTP 처리 성공)로 응답하고 실제 파싱 결과는
+// data.status(success/partial/not_found/error)로 프론트에 알린다.
+// 파싱이 실패해도 예외를 던지지 않고 기존 수동입력 플로우로 전환된다.
+// ------------------------------------------------------------------
+const MAX_PDF_SIZE = 10 * 1024 * 1024 // 10MB
+
+app.post('/api/registry/parse-pdf', async (c) => {
+  let formData: FormData
+  try {
+    formData = await c.req.formData()
+  } catch {
+    return c.json(
+      { success: false, error: 'INVALID_REQUEST', message: 'PDF 파일을 multipart/form-data로 전송해주세요.' },
+      400
+    )
+  }
+
+  const file = formData.get('file')
+  if (!(file instanceof File)) {
+    return c.json(
+      { success: false, error: 'INVALID_REQUEST', message: '업로드된 PDF 파일(file 필드)이 없습니다.' },
+      400
+    )
+  }
+
+  if (file.size === 0) {
+    return c.json({ success: false, error: 'EMPTY_FILE', message: '빈 파일입니다.' }, 400)
+  }
+  if (file.size > MAX_PDF_SIZE) {
+    return c.json(
+      { success: false, error: 'FILE_TOO_LARGE', message: 'PDF 파일이 너무 큽니다 (최대 10MB).' },
+      400
+    )
+  }
+  if (file.type && file.type !== 'application/pdf' && !file.name?.toLowerCase().endsWith('.pdf')) {
+    return c.json({ success: false, error: 'INVALID_FILE_TYPE', message: 'PDF 파일만 업로드할 수 있습니다.' }, 400)
+  }
+
+  const buffer = await file.arrayBuffer()
+  const result = await parseRegistryPdf(buffer)
+
   return c.json({ success: true, data: result })
 })
 

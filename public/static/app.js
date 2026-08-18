@@ -319,15 +319,22 @@
             </div>
 
             <div class="border-t border-slate-200 pt-4">
-              <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
                 <label class="text-sm font-semibold text-slate-700">
                   <i class="fas fa-file-contract text-indigo-600 mr-1"></i>등기부등본 을구 권리 (선택 입력)
                 </label>
-                <button type="button" id="add-right-row" class="text-xs font-semibold text-indigo-600 border border-indigo-200 hover:bg-indigo-50 px-2.5 py-1 rounded-lg">
-                  <i class="fas fa-plus mr-1"></i>권리 추가
-                </button>
+                <div class="flex gap-2">
+                  <input type="file" id="registry-pdf-input" accept="application/pdf" class="hidden" />
+                  <button type="button" id="registry-pdf-upload-btn" title="등기사항전부증명서 PDF를 업로드하면 을구 권리 항목을 자동으로 인식해 채워줍니다. 인식에 실패해도 직접 입력하면 됩니다." class="text-xs font-semibold text-emerald-700 border border-emerald-200 hover:bg-emerald-50 px-2.5 py-1 rounded-lg whitespace-nowrap">
+                    <i class="fas fa-file-pdf mr-1"></i>등기부등본 PDF 업로드
+                  </button>
+                  <button type="button" id="add-right-row" class="text-xs font-semibold text-indigo-600 border border-indigo-200 hover:bg-indigo-50 px-2.5 py-1 rounded-lg whitespace-nowrap">
+                    <i class="fas fa-plus mr-1"></i>권리 추가
+                  </button>
+                </div>
               </div>
-              <p class="text-[11px] text-slate-400 mb-2">우선순위(등기순서)가 빠를수록 작은 숫자를 입력하세요. 저당권/가압류/가처분 중 가장 빠른 것이 말소기준권리로 자동 판별됩니다.</p>
+              <p class="text-[11px] text-slate-400 mb-2">우선순위(등기순서)가 빠를수록 작은 숫자를 입력하세요. 저당권/가압류/가처분 중 가장 빠른 것이 말소기준권리로 자동 판별됩니다. PDF 업로드로 자동 인식된 내용도 등록 전 반드시 원본과 대조해 확인해주세요.</p>
+              <div id="registry-pdf-status" class="hidden text-xs rounded-lg p-3 mb-2"></div>
               <div id="right-rows" class="space-y-2"></div>
             </div>
 
@@ -352,6 +359,10 @@
     document.getElementById('add-right-row').addEventListener('click', () => addRightRow())
     document.getElementById('submit-register').addEventListener('click', submitRegister)
     document.getElementById('court-auction-lookup-btn').addEventListener('click', runCourtAuctionLookup)
+    document.getElementById('registry-pdf-upload-btn').addEventListener('click', () => {
+      document.getElementById('registry-pdf-input').click()
+    })
+    document.getElementById('registry-pdf-input').addEventListener('change', handleRegistryPdfUpload)
 
     // 기본으로 권리 1행 추가
     addRightRow()
@@ -435,7 +446,7 @@
     }
   }
 
-  function addRightRow() {
+  function addRightRow(prefill) {
     const container = document.getElementById('right-rows')
     const idx = rightRowCount++
     const wrap = document.createElement('div')
@@ -443,6 +454,122 @@
     const rowEl = wrap.firstElementChild
     container.appendChild(rowEl)
     rowEl.querySelector('.remove-right-row').addEventListener('click', () => rowEl.remove())
+
+    if (prefill) {
+      const typeSel = rowEl.querySelector('.right-type')
+      if (prefill.rightType && Array.from(typeSel.options).some((o) => o.value === prefill.rightType)) {
+        typeSel.value = prefill.rightType
+      }
+      if (prefill.priority) rowEl.querySelector('.right-priority').value = prefill.priority
+      if (prefill.creditor) rowEl.querySelector('.right-creditor').value = prefill.creditor
+      if (prefill.amount) rowEl.querySelector('.right-amount').value = prefill.amount
+    }
+    return rowEl
+  }
+
+  // ------------------------------------------------------------------
+  // 등기부등본(등기사항전부증명서) PDF "베스트 에포트" 자동 파싱
+  // PDF를 업로드하면 서버(/api/registry/parse-pdf)가 을구 권리 항목을
+  // 최대한 인식해서 돌려준다. 등기소/열람 방식마다 레이아웃이 달라
+  // 100% 인식을 보장하지 않으므로, 결과는 항상 "미리보기 + 확인 후 적용"
+  // 형태로 보여주고, 실패/부분인식/미발견이어도 기존 수동입력(권리 추가
+  // 버튼으로 직접 행 추가)을 그대로 사용할 수 있다.
+  // ------------------------------------------------------------------
+  async function handleRegistryPdfUpload(e) {
+    const input = e.target
+    const file = input.files && input.files[0]
+    if (!file) return
+
+    const statusEl = document.getElementById('registry-pdf-status')
+    const btn = document.getElementById('registry-pdf-upload-btn')
+
+    const showStatus = (variant, html) => {
+      const styles = {
+        loading: 'bg-slate-50 text-slate-500 border border-slate-200',
+        success: 'bg-green-50 text-green-700 border border-green-200',
+        warn: 'bg-amber-50 text-amber-700 border border-amber-200',
+        error: 'bg-red-50 text-red-600 border border-red-100',
+      }
+      statusEl.className = `text-xs rounded-lg p-3 mb-2 ${styles[variant] || styles.warn}`
+      statusEl.innerHTML = html
+      statusEl.classList.remove('hidden')
+    }
+
+    if (file.type && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showStatus('error', '<i class="fas fa-times-circle mr-1"></i>PDF 파일만 업로드할 수 있습니다.')
+      input.value = ''
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showStatus('error', '<i class="fas fa-times-circle mr-1"></i>파일이 너무 큽니다 (최대 10MB).')
+      input.value = ''
+      return
+    }
+
+    const originalBtnHtml = btn.innerHTML
+    btn.disabled = true
+    btn.innerHTML = '<div class="spinner" style="width:12px;height:12px;border-width:2px;display:inline-block;"></div>'
+    showStatus('loading', '<i class="fas fa-circle-notch fa-spin mr-1"></i>PDF에서 을구 권리 정보를 분석하고 있습니다...')
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await axios.post('/api/registry/parse-pdf', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const result = res.data?.data
+
+      if (!result) {
+        showStatus('warn', '<i class="fas fa-exclamation-triangle mr-1"></i>자동 인식에 실패했습니다. 아래 "권리 추가" 버튼으로 직접 입력해주세요.')
+        return
+      }
+
+      // 주소는 status와 무관하게 인식되었으면 채워준다 (사용자가 비워둔 경우만)
+      if (result.address) {
+        const addressInput = document.getElementById('reg-address')
+        if (!addressInput.value.trim()) addressInput.value = result.address
+      }
+
+      if ((result.status === 'success' || result.status === 'partial') && result.rights && result.rights.length > 0) {
+        // 기존 빈 권리 행(사용자가 아직 입력하지 않은 기본 1행)은 정리하고 인식 결과로 대체
+        const container = document.getElementById('right-rows')
+        const existingRows = Array.from(container.querySelectorAll('.right-row'))
+        const allEmpty = existingRows.every((row) => {
+          return !row.querySelector('.right-creditor').value.trim() && !row.querySelector('.right-amount').value
+        })
+        if (allEmpty) {
+          existingRows.forEach((row) => row.remove())
+        }
+
+        result.rights.forEach((r) => {
+          addRightRow({
+            rightType: r.rightType,
+            priority: r.priority,
+            creditor: r.creditor,
+            amount: r.amount,
+          })
+        })
+
+        const warnHtml =
+          result.warnings && result.warnings.length > 0
+            ? `<ul class="list-disc list-inside mt-1">${result.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`
+            : ''
+        showStatus(
+          result.status === 'success' ? 'success' : 'warn',
+          `<i class="fas fa-${result.status === 'success' ? 'check-circle' : 'exclamation-triangle'} mr-1"></i>${escapeHtml(result.message)}${warnHtml}`
+        )
+      } else {
+        // not_found / error 인 경우: 예외로 취급하지 않고 상태 메시지만 안내, 기존 수동입력 유지
+        showStatus('warn', `<i class="fas fa-info-circle mr-1"></i>${escapeHtml(result.message || 'PDF에서 권리 정보를 인식하지 못했습니다. 직접 입력해주세요.')}`)
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message
+      showStatus('error', `<i class="fas fa-times-circle mr-1"></i>${escapeHtml(msg || 'PDF 업로드 중 오류가 발생했습니다. 직접 입력해주세요.')}`)
+    } finally {
+      btn.disabled = false
+      btn.innerHTML = originalBtnHtml
+      input.value = '' // 같은 파일 재업로드 가능하도록 초기화
+    }
   }
 
   function closeRegisterModal() {
